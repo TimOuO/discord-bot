@@ -6,7 +6,7 @@ import { fetchCandidateAppIds, verifyOnSteam, FreeGame } from "./steamFreeGames"
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
 // 公告紀錄保留多久才能被清掉。只清「已經不在候選清單、而且公告超過這麼久」的紀錄：
-// 如果 CheapShark 某次回傳暫時漏掉某個遊戲，不會因此清掉紀錄、等它回來又重複公告一次；
+// 如果 Steam 搜尋某次回傳暫時漏掉某個遊戲，不會因此清掉紀錄、等它回來又重複公告一次；
 // 同一款遊戲過幾個月再次限時免費時，紀錄早就清掉了，會正常再公告
 const ANNOUNCED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 

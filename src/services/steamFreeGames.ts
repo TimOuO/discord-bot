@@ -1,21 +1,23 @@
 // 找出 Steam 上現在「限時免費」的遊戲（定義見 CONTEXT.md），分兩步：
 //
-// 1. CheapShark 找候選：Steam 本身沒有公開的限時免費清單，CheapShark 會追蹤 Steam 商店的價格
-//    （storeID=1 就是 Steam 商店本身），「售價 0、原價大於 0」的就是候選。
+// 1. Steam 商店搜尋找候選：篩「特價中、而且現在免費」的商品。Steam 沒有公開的限時免費清單，
+//    這是商店網頁自己用的搜尋（infinite=1 會回 JSON，結果是 HTML 片段），所以要自己解析。
+//    原本用 CheapShark 找「售價 0、原價大於 0」的遊戲，但 Steam 的限時免費是**另外開一個 0 元的
+//    促銷方案**、原本的付費方案價格不動，CheapShark 只追蹤原本那個方案，所以它從來沒看到過任何一款
+//    （上線一個多月一次都沒公告過，2026-10 的 Hexologic 才發現）。
 //    GamerPower 那類 giveaway 清單大多是第三方網站發的序號或 DLC，雜訊太多，不採用。
-// 2. 跟 Steam 確認：CheapShark 的價格是美國區、名稱是英文，也不保證排除 DLC，更沒有結束時間。
+// 2. 跟 Steam 確認：搜尋結果也會混著 DLC、本來就免費的遊戲，也沒有結束時間。
 //    Steam 的 IStoreBrowseService/GetItems 用台灣區、繁中查，確認是遊戲本體、台灣區有「is_free_to_keep」
 //    的購買選項，順便拿中文名稱、新台幣原價、領取截止時間。
 //    （原本用的 appdetails API 沒有結束時間，所以換成這個）
 
-const CHEAPSHARK_DEALS_URL =
-  "https://www.cheapshark.com/api/1.0/deals?storeID=1&upperPrice=0&pageSize=60";
+const STEAM_SEARCH_URL =
+  "https://store.steampowered.com/search/results/?maxprice=free&specials=1&infinite=1&count=100&cc=TW&l=tchinese";
 
 const STEAM_GET_ITEMS_URL = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
 
 const STEAM_ASSET_BASE_URL = "https://shared.fastly.steamstatic.com/store_item_assets/";
 
-// CheapShark 會擋掉沒有自我介紹的 User-Agent
 const USER_AGENT = "DC_Bot-SteamFree/1.0 (+https://github.com/TimOuO/discord-bot)";
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -23,11 +25,11 @@ const FETCH_TIMEOUT_MS = 15_000;
 // Steam 的 EStoreAppType，0 是遊戲本體（4 是 DLC）
 const STEAM_APP_TYPE_GAME = 0;
 
-/** CheapShark deals API 回傳的欄位（只列用得到的，數字都是字串） */
-export interface CheapSharkDeal {
-  salePrice: string;
-  normalPrice: string;
-  steamAppID: string | null;
+/** Steam 商店搜尋回傳的欄位（只列用得到的） */
+export interface SteamSearchResponse {
+  success?: number;
+  results_html?: string;
+  total_count?: number;
 }
 
 /** Steam GetItems 回傳的購買選項（只列用得到的；int64 的價格是字串） */
@@ -54,7 +56,6 @@ export interface SteamStoreItem {
   name?: string;
   /** EStoreAppType；值是預設的 0（遊戲）時 Steam 可能省略這個欄位 */
   type?: number;
-  is_free?: boolean;
   assets?: { asset_url_format?: string; header?: string };
   purchase_options?: SteamPurchaseOption[];
 }
@@ -71,13 +72,27 @@ export interface FreeGame {
   headerImageUrl: string;
 }
 
-/** 從 CheapShark 的清單挑出候選的 Steam App ID，同一個遊戲只留一筆 */
-export function pickCandidateAppIds(deals: CheapSharkDeal[]): string[] {
+/**
+ * 從 Steam 商店搜尋的回應挑出候選的 App ID，同一個遊戲只留一筆。
+ * 合輯、方案的那一列 data-ds-appid 會是逗號分隔的好幾個，全部收進來交給 Steam 確認。
+ *
+ * 這是網頁用的 HTML，不是公開 API，Steam 改版就可能解析不到。明明有結果卻一個都解析不出來時直接丟錯，
+ * 讓它每 30 分鐘出現在錯誤 log 裡——CheapShark 那次就是靜靜地什麼都沒找到，壞了一個多月沒人發現
+ */
+export function parseSearchAppIds(body: SteamSearchResponse): string[] {
+  if (body.success !== 1 || typeof body.results_html !== "string") {
+    throw new Error(`Steam 商店搜尋回應格式不對: ${JSON.stringify(body).slice(0, 200)}`);
+  }
+
   const ids = new Set<string>();
-  for (const deal of deals) {
-    if (!deal.steamAppID) continue;
-    if (Number(deal.salePrice) !== 0 || !(Number(deal.normalPrice) > 0)) continue;
-    ids.add(deal.steamAppID);
+  for (const match of body.results_html.matchAll(/data-ds-appid="([\d,]+)"/g)) {
+    for (const id of match[1].split(",")) {
+      if (id) ids.add(id);
+    }
+  }
+
+  if (ids.size === 0 && (body.total_count ?? 0) > 0) {
+    throw new Error(`Steam 商店搜尋有 ${body.total_count} 筆結果，但一個 App ID 都解析不出來`);
   }
   return [...ids];
 }
@@ -85,7 +100,9 @@ export function pickCandidateAppIds(deals: CheapSharkDeal[]): string[] {
 /** Steam 確認：是遊戲本體、而且有限時免費的購買選項，才算限時免費；不是的話回傳 null */
 export function parseSteamStoreItem(item: SteamStoreItem): FreeGame | null {
   if (item.success !== 1 || !item.appid || !item.name) return null;
-  if ((item.type ?? STEAM_APP_TYPE_GAME) !== STEAM_APP_TYPE_GAME || item.is_free) return null;
+  // 不能用 is_free 排除本來就免費的遊戲：限時免費期間 Steam 也會把那款遊戲標成 is_free。
+  // 本來就免費的遊戲沒有 is_free_to_keep 的購買選項，下面那條就會擋掉
+  if ((item.type ?? STEAM_APP_TYPE_GAME) !== STEAM_APP_TYPE_GAME) return null;
 
   const options = item.purchase_options ?? [];
   const freeOption = options.find((o) => o.is_free_to_keep);
@@ -132,14 +149,10 @@ async function fetchJson(url: string): Promise<unknown> {
   return response.json();
 }
 
-/** CheapShark 上看起來是限時免費的 Steam App ID；網路錯誤或回應異常時丟錯 */
+/** Steam 商店上「特價中、現在免費」的 App ID；網路錯誤或回應異常時丟錯 */
 export async function fetchCandidateAppIds(): Promise<string[]> {
-  const body = await fetchJson(CHEAPSHARK_DEALS_URL);
-  // 被擋或限流時 CheapShark 會回 { error: "..." } 而不是陣列
-  if (!Array.isArray(body)) {
-    throw new Error(`CheapShark 回應格式不對: ${JSON.stringify(body).slice(0, 200)}`);
-  }
-  return pickCandidateAppIds(body as CheapSharkDeal[]);
+  const body = await fetchJson(STEAM_SEARCH_URL);
+  return parseSearchAppIds((body ?? {}) as SteamSearchResponse);
 }
 
 /**

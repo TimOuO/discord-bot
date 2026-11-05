@@ -1,11 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import {
-  pickCandidateAppIds,
-  parseSteamStoreItem,
-  CheapSharkDeal,
-  SteamStoreItem,
-  FreeGame,
-} from "./steamFreeGames";
+import { parseSearchAppIds, parseSteamStoreItem, SteamStoreItem, FreeGame } from "./steamFreeGames";
 import {
   findUnannounced,
   markAnnounced,
@@ -17,8 +11,11 @@ import prisma from "./dbService";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function deal(overrides: Partial<CheapSharkDeal>): CheapSharkDeal {
-  return { salePrice: "0.00", normalPrice: "9.99", steamAppID: "100", ...overrides };
+// Steam 商店搜尋結果的一列（屬性照真實回應，省略用不到的 onmouseover 之類）
+function searchRow(appIds: string): string {
+  return `<a href="https://store.steampowered.com/app/${appIds}/?snr=1_7_7_2300_150_1"
+			 data-ds-appid="${appIds}" data-ds-itemkey="App_${appIds}" data-ds-tagids="[599,9564]" class="search_result_row ds_collapse_flag "
+		   data-search-page="1" data-gpnav="item">`;
 }
 
 // 限時免費時的樣子：一般的付費方案、比它貴的合輯，加上一個 is_free_to_keep 的免費方案
@@ -60,24 +57,42 @@ function game(steamAppId: string): FreeGame {
   return parseSteamStoreItem(storeItem({ appid: Number(steamAppId), name: `Game ${steamAppId}` }))!;
 }
 
-describe("pickCandidateAppIds", () => {
-  it("售價 0、原價大於 0 才是候選", () => {
-    const ids = pickCandidateAppIds([
-      deal({ steamAppID: "1" }),
-      deal({ steamAppID: "2", salePrice: "0.99" }),
-      // 本來就免費的遊戲不是限時免費
-      deal({ steamAppID: "3", normalPrice: "0.00" }),
-    ]);
-    expect(ids).toEqual(["1"]);
+describe("parseSearchAppIds", () => {
+  it("從搜尋結果的每一列挑出 App ID", () => {
+    const ids = parseSearchAppIds({
+      success: 1,
+      results_html: searchRow("785890") + searchRow("4693960"),
+      total_count: 2,
+    });
+    expect(ids).toEqual(["785890", "4693960"]);
   });
 
-  it("沒有 Steam App ID 的略過，同一款遊戲只留一筆", () => {
-    const ids = pickCandidateAppIds([
-      deal({ steamAppID: null }),
-      deal({ steamAppID: "7" }),
-      deal({ steamAppID: "7" }),
-    ]);
-    expect(ids).toEqual(["7"]);
+  it("合輯那一列的好幾個 App ID 全部收進來，同一款遊戲只留一筆", () => {
+    const ids = parseSearchAppIds({
+      success: 1,
+      results_html: searchRow("1,2") + searchRow("2"),
+      total_count: 2,
+    });
+    expect(ids).toEqual(["1", "2"]);
+  });
+
+  it("沒有結果時回傳空清單，不算錯誤", () => {
+    const empty = {
+      success: 1,
+      results_html: "\n<!-- List Items -->\n<!-- End List Items -->\n",
+      total_count: 0,
+    };
+    expect(parseSearchAppIds(empty)).toEqual([]);
+  });
+
+  it("明明有結果卻一個都解析不出來，代表 Steam 改版了，要丟錯而不是安靜地當成沒有", () => {
+    expect(() =>
+      parseSearchAppIds({ success: 1, results_html: "<div>改版後的樣子</div>", total_count: 3 })
+    ).toThrow("解析不出來");
+  });
+
+  it("回應格式不對（被擋、限流）時丟錯，讓下一輪再試", () => {
+    expect(() => parseSearchAppIds({ success: 2 })).toThrow("格式不對");
   });
 });
 
@@ -121,8 +136,18 @@ describe("parseSteamStoreItem", () => {
     expect(parseSteamStoreItem(storeItem({ type: 4 }))).toBeNull();
   });
 
-  it("本來就免費的遊戲不算", () => {
-    expect(parseSteamStoreItem(storeItem({ is_free: true }))).toBeNull();
+  it("本來就免費的遊戲不算（沒有 is_free_to_keep 的購買選項）", () => {
+    expect(
+      parseSteamStoreItem(
+        storeItem({ purchase_options: [{ packageid: 1, original_price_in_cents: "0" }] })
+      )
+    ).toBeNull();
+  });
+
+  // 2026-10 的 Hexologic：限時免費期間 Steam 把整款遊戲標成 is_free，原本用 is_free 排除免費遊戲時被誤擋
+  it("限時免費期間 Steam 標成 is_free 的遊戲照樣算", () => {
+    const hexologic = { ...storeItem(), is_free: true } as SteamStoreItem;
+    expect(parseSteamStoreItem(hexologic)).not.toBeNull();
   });
 
   it("只是打折、沒有 is_free_to_keep 選項的不算（例如只有美國區限時免費）", () => {
