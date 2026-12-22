@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { ItemService, enhanceCost, enhanceMaterialRequirement } from "./itemService";
 import type { Item } from "../generated/prisma";
 import { createTestUser, createTestItem, ownedCount } from "../../test/helpers";
+import { PlayerNotice } from "../utils/errors";
 import prisma from "./dbService";
 
 describe("ItemService.buyItem", () => {
@@ -1167,5 +1168,24 @@ describe("ItemService.findAffordableUpgrade", () => {
     const upgrade = await ItemService.findAffordableUpgrade(user.id, 1_000_000);
 
     expect(upgrade).toBeNull();
+  });
+});
+
+describe("找不到道具時的訊息", () => {
+  // 鍛造失敗的回覆是公開的，回顯輸入等於讓任何人用機器人的名義提及別人
+  it.each([
+    ["buyItem", ItemService.buyItem],
+    ["sellItem", ItemService.sellItem],
+    ["sellAllOfItem", ItemService.sellAllOfItem],
+    ["useItem", ItemService.useItem],
+    ["equipItemByName", ItemService.equipItemByName],
+    ["craftItem", ItemService.craftItem],
+  ] as const)("%s 不會把玩家輸入的文字放回訊息裡", async (_name, action) => {
+    const { user } = await createTestUser({ gold: 1000 });
+
+    const error = await action.call(ItemService, user.id, "<@123>").catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PlayerNotice);
+    expect((error as Error).message).not.toContain("<@123>");
   });
 });

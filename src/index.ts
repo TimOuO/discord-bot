@@ -14,6 +14,9 @@ async function main() {
       GatewayIntentBits.MessageContent,
       GatewayIntentBits.GuildVoiceStates,
     ],
+    // 擋掉 @everyone、@here 與身分組提及，任何訊息都不會因為回顯了玩家輸入而通知全部的人。
+    // 使用者提及要保留：關鍵字彩蛋跟 /random 是刻意提及使用者的
+    allowedMentions: { parse: ["users"] },
   });
   installCrashNotifier(client);
 

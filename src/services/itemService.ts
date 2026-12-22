@@ -13,6 +13,10 @@ export const EQUIPPABLE_TYPES: readonly string[] = ["weapon", "armor", "accessor
 // Item.cost 對它們來說只是「參考價值」不是玩家真的付過的錢，所以賣這些不打折
 const SELL_PRICE_RATIO = 0.5;
 
+// 刻意不回顯玩家輸入的名稱：自動完成擋不住自由輸入，而鍛造失敗的訊息是公開的，
+// 回顯等於讓任何人用機器人的名義提及別人。名稱既然對不上任何道具，印出來也沒有資訊量
+const UNKNOWN_ITEM_MESSAGE = "找不到這個道具，請從選單重新選擇";
+
 export interface RecipeIngredient {
   itemName: string;
   quantity: number;
@@ -594,7 +598,7 @@ export class ItemService {
     if (amount < 1) throw new Error("購買數量至少要 1 個");
 
     const item = await this.findItemByName(itemName);
-    if (!item) throw new Error(`商店裡沒有「${itemName}」這件道具`);
+    if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
     if (!item.purchasable) {
       const hint =
         item.type === "fish"
@@ -700,7 +704,7 @@ export class ItemService {
     if (amount < 1) throw new Error("賣出數量至少要 1 個");
 
     const item = await this.findItemByName(itemName);
-    if (!item) throw new Error(`「${itemName}」不是有效的道具名稱`);
+    if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
 
     return this.sellItemQuantity(userInternalId, item, amount);
   }
@@ -708,7 +712,7 @@ export class ItemService {
   // 賣掉「賣得動的全部數量」，裝備中的那幾件會自動排除、不會賣到
   static async sellAllOfItem(userInternalId: string, itemName: string) {
     const item = await this.findItemByName(itemName);
-    if (!item) throw new Error(`「${itemName}」不是有效的道具名稱`);
+    if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
 
     const sellableQuantity = await this.getSellableQuantity(userInternalId, item.id);
     if (sellableQuantity <= 0) {
@@ -980,7 +984,7 @@ export class ItemService {
     if (amount < 1) throw new Error("使用數量至少要 1 個");
 
     const item = await this.findItemByName(itemName);
-    if (!item) throw new Error(`「${itemName}」不是有效的道具名稱`);
+    if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
     if (item.type !== "potion") {
       throw new Error(`「${item.name}」不是可以使用的消耗品`);
     }
@@ -1109,7 +1113,7 @@ export class ItemService {
     preferredSlot?: EquipSlot
   ) {
     const item = await this.findItemByName(itemName);
-    if (!item) throw new Error(`「${itemName}」不是有效的道具名稱`);
+    if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
     if (!EQUIPPABLE_TYPES.includes(item.type)) {
       throw new Error(`「${item.name}」不是可以裝備的道具`);
     }
@@ -1131,7 +1135,7 @@ export class ItemService {
   // 材料不夠時直接拋錯讓 transaction 自動回滾，不會扣一半材料才發現做不出來
   static async craftItem(userInternalId: string, itemName: string) {
     const item = await this.findItemByName(itemName);
-    if (!item) throw new Error(`「${itemName}」不是有效的道具名稱`);
+    if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
     if (!item.recipe) throw new Error(`「${item.name}」沒有配方，沒辦法鍛造`);
 
     const ingredients = item.recipe as unknown as RecipeIngredient[];
