@@ -64,6 +64,7 @@ export async function handleDailyCommand(interaction: ChatInputCommandInteractio
   try {
     await interaction.deferReply();
 
+    await RPGService.syncUsername(interaction.user.id, interaction.user.username);
     const result = await RPGService.claimDaily(interaction.user.id);
 
     if (result.status === "not_started") {

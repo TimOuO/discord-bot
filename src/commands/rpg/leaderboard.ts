@@ -1,4 +1,9 @@
-import { ChatInputCommandInteraction, EmbedBuilder, ColorResolvable } from "discord.js";
+import {
+  ChatInputCommandInteraction,
+  EmbedBuilder,
+  ColorResolvable,
+  escapeMarkdown,
+} from "discord.js";
 import { RPGService, xpThresholdForLevel } from "../../services/rpgService";
 import { describeCommandError } from "../../utils/errors";
 import { chip } from "../../utils/embeds";
@@ -17,7 +22,7 @@ export async function handleLeaderboardCommand(interaction: ChatInputCommandInte
 
     const lines = users.map((user, index) => {
       const rankLabel = RANK_EMOJIS[index] ?? `${index + 1}.`;
-      return `${rankLabel} **${user.username}** — 等級 ${chip(user.level)}（經驗 ${chip(`${user.xp}/${xpThresholdForLevel(user.level)}`)}・金幣 ${chip(user.gold)}）`;
+      return `${rankLabel} **${escapeMarkdown(user.username)}** — 等級 ${chip(user.level)}（經驗 ${chip(`${user.xp}/${xpThresholdForLevel(user.level)}`)}・金幣 ${chip(user.gold)}）`;
     });
 
     const embed = new EmbedBuilder()

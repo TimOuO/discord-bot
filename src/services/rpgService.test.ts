@@ -115,6 +115,19 @@ describe("RPGService.getLeaderboard", () => {
   });
 });
 
+describe("RPGService.syncUsername", () => {
+  it("名稱變了就更新，沒有帳號的人不會因此被建立", async () => {
+    const { discordUserId, user } = await createTestUser();
+
+    await RPGService.syncUsername(discordUserId, "新名字");
+    await RPGService.syncUsername("nobody-here", "路人");
+
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.username).toBe("新名字");
+    expect(await prisma.user.count({ where: { userId: "nobody-here" } })).toBe(0);
+  });
+});
+
 describe("xpThresholdForLevel", () => {
   it("是平方成長，等級越高門檻拉開得越快", () => {
     expect(xpThresholdForLevel(2)).toBe(200);
