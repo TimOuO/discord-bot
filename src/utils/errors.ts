@@ -20,13 +20,16 @@ export function isPlayerNotice(error: unknown): error is PlayerNotice {
   return error instanceof PlayerNotice;
 }
 
+/** 真的壞掉時給玩家看的固定文字。原始訊息只進 log：Prisma 的錯誤會帶查詢內容跟伺服器上的檔案路徑 */
+export const UNEXPECTED_ERROR_MESSAGE = "發生未預期的錯誤，已經記錄下來了，請稍後再試";
+
 /**
  * 統一的 catch 處理：回傳要顯示給玩家的訊息，順便決定這件事該不該記進錯誤 log。
- * 真正的錯誤照舊完整記錄（含 stack trace），玩家提示則安靜略過。
+ * 真正的錯誤完整記錄（含 stack trace）、但只給玩家一句固定文字；玩家提示原樣顯示、不記錄。
  */
 export function describeCommandError(context: string, error: unknown): string {
   if (isPlayerNotice(error)) return error.message;
 
   console.error(`${context}:`, error);
-  return error instanceof Error ? error.message : String(error);
+  return UNEXPECTED_ERROR_MESSAGE;
 }

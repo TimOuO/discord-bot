@@ -106,21 +106,16 @@ async function runBattleAndBuildReply(userId: string, username: string, avatarUR
 export async function handleBattleCommand(interaction: ChatInputCommandInteraction) {
   try {
     await interaction.deferReply();
-
-    try {
-      const payload = await runBattleAndBuildReply(
-        interaction.user.id,
-        interaction.user.username,
-        interaction.user.displayAvatarURL()
-      );
-      return interaction.editReply(payload);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return interaction.editReply(message);
-    }
+    const payload = await runBattleAndBuildReply(
+      interaction.user.id,
+      interaction.user.username,
+      interaction.user.displayAvatarURL()
+    );
+    // 要 await：直接 return 的話，送出失敗會跳過下面的 catch
+    return await interaction.editReply(payload);
   } catch (error) {
-    const message = describeCommandError("Battle 命令錯誤", error);
-    return interaction.editReply(`戰鬥失敗: ${message}`);
+    // 冷卻中之類的提示本身就是完整的一句話，不加「戰鬥失敗」的前綴
+    return interaction.editReply(describeCommandError("Battle 命令錯誤", error));
   }
 }
 
@@ -141,7 +136,7 @@ export async function handleBattleRematchButton(interaction: ButtonInteraction) 
     await interaction.editReply(payload);
   } catch (error) {
     // 失敗（例如冷卻中）不留下一則公開的空白/錯誤訊息，刪掉 placeholder 改成只有本人看得到的提示
-    await interaction.deleteReply();
+    await interaction.deleteReply().catch(() => undefined);
     const message = describeCommandError("戰鬥「再戰一次」按鈕錯誤", error);
     await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
   }

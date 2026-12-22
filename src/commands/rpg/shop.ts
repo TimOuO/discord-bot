@@ -20,6 +20,7 @@ import {
   SLOT_GROUP_LABELS,
 } from "../../services/itemService";
 import type { Item } from "../../generated/prisma";
+import { PlayerNotice, describeCommandError } from "../../utils/errors";
 import { sectionField, chip } from "../../utils/embeds";
 import { buildCustomId, parseCustomId, requireInteractionOwner } from "../../utils/interactions";
 
@@ -192,8 +193,15 @@ async function pushQuantityRow(
 }
 
 export async function handleShopCommand(interaction: ChatInputCommandInteraction) {
-  const view = await buildShopView(interaction.user.id, interaction.user.id, 0);
-  return interaction.reply(view);
+  try {
+    // 先 defer 再查資料庫：正式機被降速時，查完才回覆可能超過 Discord 的 3 秒期限
+    await interaction.deferReply();
+    const view = await buildShopView(interaction.user.id, interaction.user.id, 0);
+    return await interaction.editReply(view);
+  } catch (error) {
+    const message = describeCommandError("RPG Shop 命令錯誤", error);
+    return interaction.editReply(`查看商店失敗：${message}`);
+  }
 }
 
 export async function handleShopPageButton(interaction: ButtonInteraction) {
@@ -243,7 +251,7 @@ export async function handleShopBuyButton(interaction: ButtonInteraction) {
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("你尚未開始 RPG 冒險，請先使用 /rpg start 命令開始遊戲！");
+    if (!user) throw new PlayerNotice("你尚未開始 RPG 冒險，請先使用 /rpg start 命令開始遊戲！");
 
     const { item, quantity, boughtAmount, totalCost, autoEquippedSlot } = await ItemService.buyItem(
       user.id,
@@ -262,7 +270,7 @@ export async function handleShopBuyButton(interaction: ButtonInteraction) {
       flags: MessageFlags.Ephemeral,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("商店購買按鈕錯誤", error);
     await interaction.followUp({ content: `購買失敗：${message}`, flags: MessageFlags.Ephemeral });
   }
 }

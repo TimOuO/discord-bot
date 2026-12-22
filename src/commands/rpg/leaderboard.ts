@@ -1,5 +1,6 @@
 import { ChatInputCommandInteraction, EmbedBuilder, ColorResolvable } from "discord.js";
 import { RPGService, xpThresholdForLevel } from "../../services/rpgService";
+import { describeCommandError } from "../../utils/errors";
 import { chip } from "../../utils/embeds";
 
 const RANK_EMOJIS = ["🥇", "🥈", "🥉"];
@@ -26,8 +27,7 @@ export async function handleLeaderboardCommand(interaction: ChatInputCommandInte
 
     return interaction.editReply({ embeds: [embed] });
   } catch (error) {
-    console.error("RPG Leaderboard 命令錯誤:", error);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("RPG Leaderboard 命令錯誤", error);
     return interaction.editReply(`查看排行榜失敗：${message}`);
   }
 }

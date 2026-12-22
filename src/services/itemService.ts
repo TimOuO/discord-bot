@@ -292,7 +292,7 @@ async function consumeEnhanceMaterial(
     data: { quantity: { decrement: requirement.quantity } },
   });
   if (consumed.count === 0) {
-    throw new Error(`「${chosen.item.name}」在強化過程中被其他操作用掉了，請重新查詢後再試`);
+    throw new PlayerNotice(`「${chosen.item.name}」在強化過程中被其他操作用掉了，請重新查詢後再試`);
   }
 
   // 扣完剛好歸零就刪掉，不留 quantity=0 的殘影（跟賣出的處理一致）
@@ -595,7 +595,7 @@ export class ItemService {
   }
 
   static async buyItem(userInternalId: string, itemName: string, amount = 1) {
-    if (amount < 1) throw new Error("購買數量至少要 1 個");
+    if (amount < 1) throw new PlayerNotice("購買數量至少要 1 個");
 
     const item = await this.findItemByName(itemName);
     if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
@@ -608,7 +608,7 @@ export class ItemService {
             : item.recipe
               ? "要用 /rpg craft 鍛造"
               : "沒辦法用金幣取得";
-      throw new Error(`「${item.name}」不是商店販售的商品，${hint}才拿得到！`);
+      throw new PlayerNotice(`「${item.name}」不是商店販售的商品，${hint}才拿得到！`);
     }
 
     const totalCost = item.cost * amount;
@@ -622,7 +622,7 @@ export class ItemService {
       });
       if (claimed.count === 0) {
         const user = await tx.user.findUniqueOrThrow({ where: { id: userInternalId } });
-        throw new Error(
+        throw new PlayerNotice(
           `金幣不夠，「${item.name}」x${amount} 要 ${totalCost} 金幣，你只有 ${user.gold} 金幣`
         );
       }
@@ -701,7 +701,7 @@ export class ItemService {
   }
 
   static async sellItem(userInternalId: string, itemName: string, amount = 1) {
-    if (amount < 1) throw new Error("賣出數量至少要 1 個");
+    if (amount < 1) throw new PlayerNotice("賣出數量至少要 1 個");
 
     const item = await this.findItemByName(itemName);
     if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
@@ -717,7 +717,7 @@ export class ItemService {
     const sellableQuantity = await this.getSellableQuantity(userInternalId, item.id);
     if (sellableQuantity <= 0) {
       const isEquipment = EQUIPPABLE_TYPES.includes(item.type);
-      throw new Error(
+      throw new PlayerNotice(
         isEquipment
           ? `「${item.name}」目前全部都在裝備中，沒有可以賣的`
           : `你沒有「${item.name}」可以賣`
@@ -754,11 +754,11 @@ export class ItemService {
       where: { userId_itemId: { userId: userInternalId, itemId: item.id } },
     });
     if (!inventory || inventory.quantity <= 0) {
-      throw new Error(`你沒有「${item.name}」可以賣`);
+      throw new PlayerNotice(`你沒有「${item.name}」可以賣`);
     }
 
     if (amount > inventory.quantity) {
-      throw new Error(`「${item.name}」最多只能賣 ${inventory.quantity} 個`);
+      throw new PlayerNotice(`「${item.name}」最多只能賣 ${inventory.quantity} 個`);
     }
 
     const sellPrice = this.getSellPricePerUnit(item) * amount;
@@ -771,7 +771,7 @@ export class ItemService {
         data: { quantity: { decrement: amount } },
       });
       if (claimed.count === 0) {
-        throw new Error(`「${item.name}」的庫存在賣出前被其他操作改變了，請重新查詢後再試`);
+        throw new PlayerNotice(`「${item.name}」的庫存在賣出前被其他操作改變了，請重新查詢後再試`);
       }
 
       // 扣完剛好歸零的話刪掉這筆庫存紀錄，不留 quantity=0 的殘影（背包列表會顯示出一筆「x0」的道具）
@@ -801,14 +801,14 @@ export class ItemService {
       const owned = await prisma.itemInstance.count({
         where: { userId: userInternalId, itemId: item.id },
       });
-      throw new Error(
+      throw new PlayerNotice(
         owned > 0
           ? `「${item.name}」目前正在裝備中，無法賣掉，請先換裝再賣`
           : `你沒有「${item.name}」可以賣`
       );
     }
     if (sellable.length < amount) {
-      throw new Error(`「${item.name}」最多只能賣 ${sellable.length} 個（裝備中的不能賣）`);
+      throw new PlayerNotice(`「${item.name}」最多只能賣 ${sellable.length} 個（裝備中的不能賣）`);
     }
 
     const unitPrice = this.getSellPricePerUnit(item);
@@ -824,7 +824,7 @@ export class ItemService {
         where: { id: { in: ids }, userId: userInternalId, equipped: { is: null } },
       });
       if (deleted.count !== ids.length) {
-        throw new Error(`「${item.name}」的狀態在賣出前被其他操作改變了，請重新查詢後再試`);
+        throw new PlayerNotice(`「${item.name}」的狀態在賣出前被其他操作改變了，請重新查詢後再試`);
       }
 
       const user = await tx.user.update({
@@ -847,10 +847,10 @@ export class ItemService {
       include: { item: true, equipped: true },
     });
     if (!instance || instance.userId !== userInternalId) {
-      throw new Error("找不到這件裝備，可能已經被賣掉了");
+      throw new PlayerNotice("找不到這件裝備，可能已經被賣掉了");
     }
     if (instance.equipped) {
-      throw new Error(`「${instance.item.name}」正在裝備中，請先換裝再賣`);
+      throw new PlayerNotice(`「${instance.item.name}」正在裝備中，請先換裝再賣`);
     }
 
     const sellPrice = enhancedValue(this.getSellPricePerUnit(instance.item), instance.enhanceLevel);
@@ -860,7 +860,7 @@ export class ItemService {
         where: { id: instanceId, userId: userInternalId, equipped: { is: null } },
       });
       if (deleted.count === 0) {
-        throw new Error(
+        throw new PlayerNotice(
           `「${instance.item.name}」的狀態在賣出前被其他操作改變了，請重新查詢後再試`
         );
       }
@@ -928,13 +928,15 @@ export class ItemService {
       include: { item: true },
     });
     if (!instance || instance.userId !== userInternalId) {
-      throw new Error("找不到這件裝備，可能已經被賣掉了");
+      throw new PlayerNotice("找不到這件裝備，可能已經被賣掉了");
     }
 
     const previousLevel = instance.enhanceLevel;
     const targetLevel = previousLevel + 1;
     if (targetLevel > MAX_ENHANCE_LEVEL) {
-      throw new Error(`「${instance.item.name}」已經是 +${MAX_ENHANCE_LEVEL}，沒辦法再強化了`);
+      throw new PlayerNotice(
+        `「${instance.item.name}」已經是 +${MAX_ENHANCE_LEVEL}，沒辦法再強化了`
+      );
     }
 
     const cost = enhanceCost(instance.item, targetLevel);
@@ -954,7 +956,7 @@ export class ItemService {
       });
       if (paid.count === 0) {
         const user = await tx.user.findUniqueOrThrow({ where: { id: userInternalId } });
-        throw new Error(`金幣不夠，強化一次要 ${cost} 金幣，你只有 ${user.gold} 金幣`);
+        throw new PlayerNotice(`金幣不夠，強化一次要 ${cost} 金幣，你只有 ${user.gold} 金幣`);
       }
 
       const success = randomChance(enhanceSuccessRate(targetLevel));
@@ -967,7 +969,7 @@ export class ItemService {
           data: { enhanceLevel: newLevel },
         });
         if (updated.count === 0) {
-          throw new Error("這件裝備的狀態在強化過程中被改變了，請重新查詢後再試");
+          throw new PlayerNotice("這件裝備的狀態在強化過程中被改變了，請重新查詢後再試");
         }
       }
 
@@ -981,22 +983,24 @@ export class ItemService {
   // amount 是玩家「最多」想用幾個；實際消耗會封頂在「回滿血量所需的數量」，
   // 不會因為選太多而白白浪費藥水（usedAmount 可能小於 amount，回傳給呼叫端顯示用）
   static async useItem(userInternalId: string, itemName: string, amount = 1) {
-    if (amount < 1) throw new Error("使用數量至少要 1 個");
+    if (amount < 1) throw new PlayerNotice("使用數量至少要 1 個");
 
     const item = await this.findItemByName(itemName);
     if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
     if (item.type !== "potion") {
-      throw new Error(`「${item.name}」不是可以使用的消耗品`);
+      throw new PlayerNotice(`「${item.name}」不是可以使用的消耗品`);
     }
 
     const inventory = await prisma.inventory.findUnique({
       where: { userId_itemId: { userId: userInternalId, itemId: item.id } },
     });
     if (!inventory || inventory.quantity <= 0) {
-      throw new Error(`你沒有「${item.name}」可以使用`);
+      throw new PlayerNotice(`你沒有「${item.name}」可以使用`);
     }
     if (amount > inventory.quantity) {
-      throw new Error(`「${item.name}」只有 ${inventory.quantity} 個，不能使用 ${amount} 個`);
+      throw new PlayerNotice(
+        `「${item.name}」只有 ${inventory.quantity} 個，不能使用 ${amount} 個`
+      );
     }
 
     const user = await prisma.user.findUniqueOrThrow({ where: { id: userInternalId } });
@@ -1007,7 +1011,9 @@ export class ItemService {
     });
 
     if (user.health >= effectiveStats.maxHealth) {
-      throw new Error(`生命值已經是滿的（${user.health}/${effectiveStats.maxHealth}），不需要使用`);
+      throw new PlayerNotice(
+        `生命值已經是滿的（${user.health}/${effectiveStats.maxHealth}），不需要使用`
+      );
     }
 
     const neededToFull = effectiveStats.maxHealth - user.health;
@@ -1053,11 +1059,11 @@ export class ItemService {
       include: { item: true },
     });
     if (!instance || instance.userId !== userInternalId) {
-      throw new Error("找不到這件裝備，可能已經被賣掉了");
+      throw new PlayerNotice("找不到這件裝備，可能已經被賣掉了");
     }
     const item = instance.item;
     if (!EQUIPPABLE_TYPES.includes(item.type)) {
-      throw new Error(`「${item.name}」不是可以裝備的道具`);
+      throw new PlayerNotice(`「${item.name}」不是可以裝備的道具`);
     }
 
     const equippedRows = await prisma.equippedItem.findMany({
@@ -1074,7 +1080,7 @@ export class ItemService {
     let targetSlot: EquipSlot;
     if (preferredSlot) {
       if (!validSlotsForType[item.type]?.includes(preferredSlot)) {
-        throw new Error(`「${item.name}」不能裝到${SLOT_LABELS[preferredSlot]}`);
+        throw new PlayerNotice(`「${item.name}」不能裝到${SLOT_LABELS[preferredSlot]}`);
       }
       targetSlot = preferredSlot;
     } else if (item.type === "weapon") {
@@ -1115,7 +1121,7 @@ export class ItemService {
     const item = await this.findItemByName(itemName);
     if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
     if (!EQUIPPABLE_TYPES.includes(item.type)) {
-      throw new Error(`「${item.name}」不是可以裝備的道具`);
+      throw new PlayerNotice(`「${item.name}」不是可以裝備的道具`);
     }
 
     // 優先挑沒裝在身上的；全部都裝著的話就拿其中一件——把已經裝備的飾品換到另一欄是合法操作，
@@ -1126,7 +1132,7 @@ export class ItemService {
         where: { userId: userInternalId, itemId: item.id },
         orderBy: { enhanceLevel: "desc" },
       }));
-    if (!instance) throw new Error(`你沒有可以裝備的「${item.name}」`);
+    if (!instance) throw new PlayerNotice(`你沒有可以裝備的「${item.name}」`);
 
     return this.equipItem(userInternalId, instance.id, preferredSlot);
   }
@@ -1136,7 +1142,7 @@ export class ItemService {
   static async craftItem(userInternalId: string, itemName: string) {
     const item = await this.findItemByName(itemName);
     if (!item) throw new PlayerNotice(UNKNOWN_ITEM_MESSAGE);
-    if (!item.recipe) throw new Error(`「${item.name}」沒有配方，沒辦法鍛造`);
+    if (!item.recipe) throw new PlayerNotice(`「${item.name}」沒有配方，沒辦法鍛造`);
 
     const ingredients = item.recipe as unknown as RecipeIngredient[];
 

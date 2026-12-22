@@ -4,6 +4,7 @@ import { ItemService } from "../../services/itemService";
 import { notifyUnlockedAchievements } from "./achievements";
 import { AchievementService } from "../../services/achievementService";
 import { buildProfileEmbed } from "./profileCard";
+import { describeCommandError } from "../../utils/errors";
 import { sectionField, chip, progressBar } from "../../utils/embeds";
 
 export async function handleStartCommand(interaction: ChatInputCommandInteraction) {
@@ -49,8 +50,7 @@ export async function handleStartCommand(interaction: ChatInputCommandInteractio
 
     return interaction.editReply({ embeds: [embed] });
   } catch (error) {
-    console.error("RPG Start 命令錯誤:", error);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("RPG Start 命令錯誤", error);
     return interaction.editReply(`RPG 遊戲開始失敗: ${message}`);
   }
 }
@@ -94,8 +94,7 @@ export async function handleProfileCommand(interaction: ChatInputCommandInteract
     await interaction.editReply({ embeds: [embed] });
     return notifyUnlockedAchievements(interaction, unlockedAchievements);
   } catch (error) {
-    console.error("RPG Profile 命令錯誤:", error);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("RPG Profile 命令錯誤", error);
     return interaction.editReply(`獲取角色資料失敗: ${message}`);
   }
 }

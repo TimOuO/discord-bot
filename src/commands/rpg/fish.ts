@@ -124,7 +124,7 @@ export async function handleFishRetryButton(interaction: ButtonInteraction) {
     );
     await interaction.editReply(payload);
   } catch (error) {
-    await interaction.deleteReply();
+    await interaction.deleteReply().catch(() => undefined);
     const message = describeCommandError("釣魚按鈕錯誤", error);
     await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
   }
@@ -147,7 +147,7 @@ async function handleFishSellInteraction(
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("找不到你的角色資料");
+    if (!user) throw new PlayerNotice("找不到你的角色資料");
 
     const { sellPrice, amount, goldAfter } = await sell(user.id, itemName);
     const soldLabel =
