@@ -808,6 +808,21 @@ export class RPGService {
     return user;
   }
 
+  /**
+   * 玩家改過 Discord 名稱的話更新資料庫裡那份（只有排行榜會讀它）。
+   * 名稱沒變就不會寫入；失敗只記 log，不影響玩家原本要做的事
+   */
+  static async syncUsername(discordUserId: string, username: string): Promise<void> {
+    try {
+      await prisma.user.updateMany({
+        where: { userId: discordUserId, username: { not: username } },
+        data: { username },
+      });
+    } catch (error) {
+      console.error("更新玩家名稱失敗:", error);
+    }
+  }
+
   // 排名依等級高低，等級相同時比經驗值；2 人小型伺服器不需要更複雜的多分類排行榜
   static async getLeaderboard(limit = 10): Promise<User[]> {
     return prisma.user.findMany({

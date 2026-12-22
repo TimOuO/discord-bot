@@ -68,6 +68,7 @@ export async function handleProfileCommand(interaction: ChatInputCommandInteract
     if (!user) {
       return interaction.editReply("你尚未開始 RPG 冒險。請先使用 `/rpg start` 命令開始遊戲！");
     }
+    await RPGService.syncUsername(userId, username);
     // 先結算離線回血再顯示，不然玩家看到的是還沒補上的舊血量
     const regen = await RPGService.applyOfflineRegen(user.id);
     // 成就是懶惰偵測的：在算有效屬性**之前**補記錄，這張卡片顯示的數值才會含這次新解鎖的加成。
