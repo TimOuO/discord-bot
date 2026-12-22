@@ -82,7 +82,13 @@ async function runGatherAndBuildReply(userId: string, username: string, avatarUR
     .setAuthor({ name: username, iconURL: avatarURL })
     .setTitle(result.items.length > 1 ? "⛏️ 採集成功！（雙倍收穫）" : "⛏️ 採集成功！")
     .setColor("#3498db" as ColorResolvable)
-    .setDescription([...lines, `▷ 獲得經驗 ${chip(result.xpGained)} ✨`].join("\n"));
+    .setDescription(
+      [
+        ...lines,
+        `▷ 獲得經驗 ${chip(result.xpGained)} ✨`,
+        ...(result.levelsGained > 0 ? [`🎉 升級到了 ${chip(result.newLevel)} 級！`] : []),
+      ].join("\n")
+    );
 
   // 賣出按鈕只針對第一份收穫；兩份不同東西時另一份留給玩家自己去背包處理，
   // 硬要在卡片上塞兩組賣出按鈕會讓「全部賣掉」指到哪一個變得不清楚
