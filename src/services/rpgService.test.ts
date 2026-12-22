@@ -58,11 +58,18 @@ beforeAll(async () => {
   });
 });
 
-describe("RPGService.getOrCreateUser", () => {
-  it("建立新使用者後，可以用同一個 discordUserId 查回同一筆資料", async () => {
-    const discordUserId = `test-getorcreate-${Date.now()}`;
+describe("RPGService.findUserByDiscordId", () => {
+  it("沒玩過的人查不到資料，而且查詢本身不會建立帳號", async () => {
+    const discordUserId = `test-find-${Date.now()}`;
 
-    const created = await RPGService.getOrCreateUser(discordUserId, "測試玩家");
+    expect(await RPGService.findUserByDiscordId(discordUserId)).toBeNull();
+    expect(await prisma.user.count({ where: { userId: discordUserId } })).toBe(0);
+  });
+
+  it("startRPG 建立新使用者後，可以用同一個 discordUserId 查回同一筆資料", async () => {
+    const discordUserId = `test-startfind-${Date.now()}`;
+
+    const created = await RPGService.startRPG(discordUserId, "測試玩家");
     const found = await RPGService.findUserByDiscordId(discordUserId);
 
     expect(found?.id).toBe(created.id);
