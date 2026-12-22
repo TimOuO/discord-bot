@@ -495,6 +495,29 @@ async function harvest(
   return entries;
 }
 
+/**
+ * 把釣魚/採集的經驗寫回去，跨過門檻就升級。
+ *
+ * 升級只加屬性、**不補血**（戰鬥打贏升級才會補滿）：釣魚採集除了冷卻沒有任何成本，
+ * 補血等於多一個免費的回血管道。
+ */
+async function grantHarvestXp(
+  user: User,
+  effectiveMaxHealth: number,
+  xpGained: number
+): Promise<{ levelsGained: number; newLevel: number }> {
+  const { levelsGained, newLevel, statIncrements } = computeLevelUp(
+    user.level,
+    user.xp + xpGained,
+    effectiveMaxHealth
+  );
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { xp: { increment: xpGained }, ...statIncrements },
+  });
+  return { levelsGained, newLevel };
+}
+
 // 連續簽到獎勵：每連續一天加基礎金幣的 2%，最多加到 +60%（連續 30 天封頂）
 const STREAK_BONUS_PER_DAY = 0.02;
 const STREAK_BONUS_MAX_DAYS = 30;
@@ -591,13 +614,25 @@ export type FishResult =
   | { status: "not_started" }
   | { status: "cooldown"; remainingSeconds: number }
   | { status: "empty"; message: string }
-  | { status: "caught"; items: HarvestEntry[]; xpGained: number };
+  | {
+      status: "caught";
+      items: HarvestEntry[];
+      xpGained: number;
+      levelsGained: number;
+      newLevel: number;
+    };
 
 export type GatherResult =
   | { status: "not_started" }
   | { status: "cooldown"; remainingSeconds: number }
   | { status: "empty"; message: string }
-  | { status: "gathered"; items: HarvestEntry[]; xpGained: number };
+  | {
+      status: "gathered";
+      items: HarvestEntry[];
+      xpGained: number;
+      levelsGained: number;
+      newLevel: number;
+    };
 
 export type DailyClaimResult =
   | { status: "not_started" }
@@ -610,6 +645,7 @@ export type DailyClaimResult =
       streakBonusPercent: number;
       finalGoldReward: number;
       xpReward: number;
+      levelsGained: number;
       streak: number;
       updatedUser: User;
       effectiveMaxHealth: number;
@@ -1197,9 +1233,13 @@ export class RPGService {
     const xpGained = Math.round(randomInt(2, 6) * (1 + effectiveStats.xpBonus / 100));
 
     const items = await harvest(user.id, FISH_TABLE, gatherRollCount(job), "seedFishItems");
-    await prisma.user.update({ where: { id: user.id }, data: { xp: { increment: xpGained } } });
+    const { levelsGained, newLevel } = await grantHarvestXp(
+      user,
+      effectiveStats.maxHealth,
+      xpGained
+    );
 
-    return { status: "caught", items, xpGained };
+    return { status: "caught", items, xpGained, levelsGained, newLevel };
   }
 
   static async gather(discordUserId: string): Promise<GatherResult> {
@@ -1237,9 +1277,13 @@ export class RPGService {
     const xpGained = Math.round(randomInt(2, 6) * (1 + effectiveStats.xpBonus / 100));
 
     const items = await harvest(user.id, GATHER_TABLE, gatherRollCount(job), "seedGatherItems");
-    await prisma.user.update({ where: { id: user.id }, data: { xp: { increment: xpGained } } });
+    const { levelsGained, newLevel } = await grantHarvestXp(
+      user,
+      effectiveStats.maxHealth,
+      xpGained
+    );
 
-    return { status: "gathered", items, xpGained };
+    return { status: "gathered", items, xpGained, levelsGained, newLevel };
   }
 
   // 共用邏輯：/rpg daily 手動簽到、跳語音頻道自動簽到都呼叫這個，確保兩者行為完全一致
@@ -1322,6 +1366,13 @@ export class RPGService {
 
     const finalGoldReward = goldReward + streakBonus;
 
+    // 簽到的經驗也可能跨過升級門檻。跟釣魚採集一樣只加屬性、不額外補滿血
+    const { levelsGained, newMaxHealth, statIncrements } = computeLevelUp(
+      user.level,
+      user.xp + xpReward,
+      effectiveStats.maxHealth
+    );
+
     // 「還沒領過今天」的判斷跟寫入包在同一個 conditional update 裡：語音自動簽到跟手動 /rpg daily
     // 幾乎同時觸發時，只有一邊的 where 能命中（另一邊會因為 lastDaily 已經被搶先改成今天而落空），
     // 不會出現兩邊都通過前面的預先檢查、都各發一次獎勵的競態
@@ -1330,11 +1381,9 @@ export class RPGService {
       data: {
         gold: { increment: finalGoldReward },
         xp: { increment: xpReward },
+        ...statIncrements,
         lastDaily: now,
-        health: Math.min(
-          healthAfterRegen + Math.floor(effectiveStats.maxHealth * 0.3),
-          effectiveStats.maxHealth
-        ),
+        health: Math.min(healthAfterRegen + Math.floor(newMaxHealth * 0.3), newMaxHealth),
         loginStreak: streak,
         lastStreakDate: currentDate,
       },
@@ -1353,9 +1402,10 @@ export class RPGService {
       streakBonusPercent,
       finalGoldReward,
       xpReward,
+      levelsGained,
       streak,
       updatedUser,
-      effectiveMaxHealth: effectiveStats.maxHealth,
+      effectiveMaxHealth: newMaxHealth,
     };
   }
 }

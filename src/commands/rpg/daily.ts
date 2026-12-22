@@ -17,6 +17,7 @@ export function buildDailyRewardEmbed(
     streakBonusPercent,
     finalGoldReward,
     xpReward,
+    levelsGained,
     streak,
     updatedUser,
     effectiveMaxHealth,
@@ -34,6 +35,7 @@ export function buildDailyRewardEmbed(
           ? `▷ 獲得金幣 ${chip(goldReward)} + ${chip(streakBonus)}（連續 ${streak} 天 +${streakBonusPercent}%）= ${chip(finalGoldReward)} 💰`
           : `▷ 獲得金幣 ${chip(finalGoldReward)} 💰`,
         `▷ 獲得經驗 ${chip(xpReward)} ✨`,
+        ...(levelsGained > 0 ? [`🎉 升級到了 ${chip(updatedUser.level)} 級！`] : []),
         `▷ 生命值恢復 ${progressBar(updatedUser.health, effectiveMaxHealth)} ${chip(`${updatedUser.health}/${effectiveMaxHealth}`)}`,
       ].join("\n")
     );

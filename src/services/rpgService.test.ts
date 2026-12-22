@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { RPGService, xpThresholdForLevel } from "./rpgService";
 import type { DailyClaimResult } from "./rpgService";
 import { ItemService } from "./itemService";
+import { LEVEL_UP_ATTACK_GAIN, LEVEL_UP_DEFENSE_GAIN, LEVEL_UP_MAX_HEALTH_GAIN } from "./combat";
 import {
   createTestUser,
   createTestItem,
@@ -724,5 +725,61 @@ describe("RPGService.claimDaily", () => {
     if (result.status === "claimed") {
       expect(result.goldReward).toBeGreaterThan(59);
     }
+  });
+});
+
+describe("戰鬥以外的經驗也會觸發升級", () => {
+  // Lv10 的門檻是 5000，停在前 1 點：任何一筆經驗都會剛好跨過去
+  async function almostLevelUp() {
+    return createTestUser({
+      level: 10,
+      xp: xpThresholdForLevel(10) - 1,
+      attack: 30,
+      defense: 15,
+      health: 50,
+      maxHealth: 200,
+    });
+  }
+
+  async function expectLeveledUp(userInternalId: string) {
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: userInternalId } });
+    expect(after.level).toBe(11);
+    expect(after.attack).toBe(30 + LEVEL_UP_ATTACK_GAIN);
+    expect(after.defense).toBe(15 + LEVEL_UP_DEFENSE_GAIN);
+    expect(after.maxHealth).toBe(200 + LEVEL_UP_MAX_HEALTH_GAIN);
+    return after;
+  }
+
+  it.each([
+    ["釣魚", "caught", (id: string) => RPGService.fish(id), { lastFish: null }],
+    ["採集", "gathered", (id: string) => RPGService.gather(id), { lastGather: null }],
+  ] as const)("%s：升級加屬性，但不補血", async (_name, success, action, resetCooldown) => {
+    const { discordUserId, user } = await almostLevelUp();
+
+    // 有 5% 機率空手而歸，重置冷卻再試到有收穫為止
+    let result = await action(discordUserId);
+    for (let i = 0; i < 20 && result.status === "empty"; i++) {
+      await prisma.user.update({ where: { id: user.id }, data: resetCooldown });
+      result = await action(discordUserId);
+    }
+
+    expect(result).toMatchObject({ status: success, levelsGained: 1, newLevel: 11 });
+    const after = await expectLeveledUp(user.id);
+    expect(after.health).toBe(50);
+  });
+
+  it("簽到：升級加屬性，血量只照簽到規則補 30%，而且用升級後的上限", async () => {
+    const { discordUserId, user } = await almostLevelUp();
+
+    const result = await RPGService.claimDaily(discordUserId);
+
+    const newMax = 200 + LEVEL_UP_MAX_HEALTH_GAIN;
+    expect(result).toMatchObject({
+      status: "claimed",
+      levelsGained: 1,
+      effectiveMaxHealth: newMax,
+    });
+    const after = await expectLeveledUp(user.id);
+    expect(after.health).toBe(50 + Math.floor(newMax * 0.3));
   });
 });
