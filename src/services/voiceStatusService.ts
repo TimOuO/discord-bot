@@ -24,17 +24,25 @@ const PHRASE_POOLS: Record<string, string[]> = {
   ],
 };
 
-let lastRotatedDate: string | null = null;
+// 今天已經處理好的頻道。逐頻道記錄而不是只記日期：某個頻道更新失敗時，
+// 下一輪只重試那一個，其他已經換好的不會再換一次
+let rotatedDate: string | null = null;
+const rotatedChannels = new Set<string>();
 
-async function rotateVoiceStatuses(rest: REST): Promise<void> {
+export async function rotateVoiceStatuses(rest: REST): Promise<void> {
   const today = getLocalDateString(new Date());
-  if (today === lastRotatedDate) return;
-  lastRotatedDate = today;
+  if (today !== rotatedDate) {
+    rotatedDate = today;
+    rotatedChannels.clear();
+  }
 
   for (const [channelId, themeKey] of config.voiceStatusChannels) {
+    if (rotatedChannels.has(channelId)) continue;
+
     const pool = PHRASE_POOLS[themeKey];
     if (!pool || pool.length === 0) {
       console.log(`警告: 語音頻道 ${channelId} 指定的詞庫 "${themeKey}" 不存在或是空的`);
+      rotatedChannels.add(channelId); // 設定錯誤重試也沒用，一天警告一次就好
       continue;
     }
 
@@ -43,6 +51,7 @@ async function rotateVoiceStatuses(rest: REST): Promise<void> {
       await rest.put(Routes.channelVoiceStatus(channelId), {
         body: { status },
       });
+      rotatedChannels.add(channelId);
       console.log(`語音頻道狀態已更新 ${channelId} -> "${status}"`);
     } catch (error) {
       console.error(`更新語音頻道狀態失敗 ${channelId}:`, error);
