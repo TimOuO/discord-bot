@@ -151,7 +151,7 @@ function buildDeathReply(
       `金幣 ${chip(result.goldForfeited)}`,
       `材料 ${describeLoot(result.lootForfeited)}`,
     ]),
-    sectionField("✨", "保住的東西", [`經驗 ${chip(result.xpGained)}`, "血量已回復成進場前的狀態"])
+    sectionField("✨", "保住的東西", [`經驗 ${chip(result.xpGained)}`, "地下城裡的消耗不會帶出來"])
   );
 
   embed.setFooter({ text: `總共下潛了 ${result.clearedFloors} 層` });

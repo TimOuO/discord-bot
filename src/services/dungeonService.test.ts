@@ -85,7 +85,7 @@ describe("地下城的「還沒開始冒險」防線", () => {
 });
 
 describe("RPGService.dungeonLeave", () => {
-  it("帶著離開會把未入袋的金幣經驗入袋、刪掉這趟、血量回復進場前的值", async () => {
+  it("帶著離開會把未入袋的金幣經驗入袋、刪掉這趟，趟內的消耗不外洩", async () => {
     const { discordUserId, user } = await strongPlayer();
     await prisma.user.update({ where: { id: user.id }, data: { health: 42, gold: 100 } });
     const entered = await RPGService.dungeonEnter(discordUserId);
@@ -101,6 +101,19 @@ describe("RPGService.dungeonLeave", () => {
     expect(after.gold).toBe(100 + entered.goldPending);
     expect(after.health).toBe(42); // 沙盒：趟內的消耗不外洩
     expect(await prisma.dungeonRun.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it("進場之後在外面掉的血，離開時不會被蓋回進場前的值", async () => {
+    const { discordUserId, user } = await strongPlayer();
+    await RPGService.dungeonEnter(discordUserId);
+    // 等同停在決策點時去外面打輸幾場
+    await prisma.user.update({ where: { id: user.id }, data: { health: 15 } });
+
+    const result = await RPGService.dungeonLeave(discordUserId);
+
+    expect(result.status).toBe("left");
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.health).toBe(15);
   });
 
   it("沒有進行中的趟時，離開會被擋下來", async () => {
@@ -140,6 +153,21 @@ describe("RPGService.dungeonDescend", () => {
       }
     }
     expect(died).toBe(true);
+  });
+
+  it("進場之後在外面回的血，戰敗時不會被抹掉", async () => {
+    const { discordUserId, user } = await strongPlayer();
+    await prisma.user.update({ where: { id: user.id }, data: { health: 10 } });
+    await RPGService.dungeonEnter(discordUserId);
+    // 等同殘血進場後在外面喝了藥水；趟內血量壓到 1，下一層必敗
+    await prisma.user.update({ where: { id: user.id }, data: { health: 5000 } });
+    await prisma.dungeonRun.update({ where: { userId: user.id }, data: { health: 1 } });
+
+    const result = await RPGService.dungeonDescend(discordUserId);
+
+    expect(result.status).toBe("died");
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.health).toBe(5000);
   });
 
   it("兩個併發下潛不會把同一層結算兩次（競態測試）", async () => {
