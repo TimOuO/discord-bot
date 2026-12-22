@@ -1,5 +1,12 @@
-import { SlashCommandBuilder, PermissionFlagsBits, ActivityType, MessageFlags } from "discord.js";
+import {
+  SlashCommandBuilder,
+  PermissionFlagsBits,
+  ActivityType,
+  InteractionContextType,
+  MessageFlags,
+} from "discord.js";
 import type { ChatInputCommandInteraction, PresenceStatusData } from "discord.js";
+import { isBotOwner } from "../utils/owner";
 import type { Command } from "./index";
 
 export default {
@@ -20,7 +27,12 @@ export default {
         )
     )
     .addStringOption((option) =>
-      option.setName("content").setDescription("狀態內容").setRequired(true)
+      option
+        .setName("content")
+        .setDescription("狀態內容")
+        .setRequired(true)
+        // Discord 活動名稱的長度上限
+        .setMaxLength(128)
     )
     .addStringOption((option) =>
       option
@@ -34,9 +46,19 @@ export default {
           { name: "隱形", value: "invisible" }
         )
     )
+    // 這兩個只是讓不相關的人看不到指令；真正的身分檢查在 execute 裡
+    .setContexts(InteractionContextType.Guild)
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   async execute(interaction: ChatInputCommandInteraction) {
+    if (!isBotOwner(interaction.user.id)) {
+      await interaction.reply({
+        content: "這個指令只有機器人擁有者可以使用。",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     const type = interaction.options.getString("type", true);
     const content = interaction.options.getString("content", true);
     const status = (interaction.options.getString("status") || "online") as PresenceStatusData;

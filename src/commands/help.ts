@@ -5,9 +5,9 @@ import {
   ColorResolvable,
   MessageFlags,
   ApplicationCommandOptionType,
-  PermissionFlagsBits,
 } from "discord.js";
 import { ExtendedClient } from "../structures/ExtendedClient";
+import { isBotOwner } from "../utils/owner";
 import type { Command } from "./index";
 
 interface CommandOptionJSON {
@@ -57,7 +57,7 @@ export default {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const client = interaction.client as ExtendedClient;
-    const isAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false;
+    const isOwner = isBotOwner(interaction.user.id);
 
     const commands = [...client.commands.values()]
       .filter((command) => command.data.name !== "help")
@@ -68,8 +68,8 @@ export default {
     for (const command of commands) {
       const json = command.data.toJSON() as CommandJSON;
 
-      // 需要管理員權限的指令，對非管理員隱藏
-      if (json.default_member_permissions != null && !isAdmin) continue;
+      // 有設預設權限的指令（目前只有 /status）都是擁有者限定，對其他人隱藏
+      if (json.default_member_permissions != null && !isOwner) continue;
 
       embed.addFields({
         name: `/${json.name}`,
