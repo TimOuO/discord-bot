@@ -752,7 +752,8 @@ export class RPGService {
     });
   }
 
-  static async getOrCreateUser(userId: string, username: string): Promise<User> {
+  // private：建帳號一定要連新手背包一起發，唯一的入口是 startRPG
+  private static async getOrCreateUser(userId: string, username: string): Promise<User> {
     let user = await prisma.user.findUnique({
       where: { userId },
     });

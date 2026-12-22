@@ -62,8 +62,12 @@ export async function handleProfileCommand(interaction: ChatInputCommandInteract
     const userId = interaction.user.id;
     const username = interaction.user.username;
 
-    // 獲取或創建用戶
-    const user = await RPGService.getOrCreateUser(userId, username);
+    // 這裡只查不建：在資料卡順手建帳號的話不會有新手背包，之後 /rpg start 又會說
+    // 「你已經開始過了」，那份新手背包就永遠拿不到
+    const user = await RPGService.findUserByDiscordId(userId);
+    if (!user) {
+      return interaction.editReply("你尚未開始 RPG 冒險。請先使用 `/rpg start` 命令開始遊戲！");
+    }
     // 先結算離線回血再顯示，不然玩家看到的是還沒補上的舊血量
     const regen = await RPGService.applyOfflineRegen(user.id);
     // 成就是懶惰偵測的：在算有效屬性**之前**補記錄，這張卡片顯示的數值才會含這次新解鎖的加成。

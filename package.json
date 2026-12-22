@@ -17,6 +17,7 @@
     "db:seed:gather": "tsx src/scripts/seedGatherItems.ts",
     "db:seed:highTier": "tsx src/scripts/seedHighTierItems.ts",
     "db:seed:craft": "tsx src/scripts/seedCraftItems.ts",
+    "db:find:kitless": "tsx src/scripts/findKitlessUsers.ts",
     "sim:balance": "tsx src/scripts/simBalance.ts",
     "test": "vitest run",
     "test:watch": "vitest",
