@@ -576,6 +576,8 @@ export type DungeonEnterResult =
       /** 已經擲好的下一層：玩家看到的存活率跟他真正要打的那層是同一個 */
       nextFloor: DungeonFloorPlan;
       survival: number;
+      /** 已經到最深處，不能再往下，只能帶著戰利品離開 */
+      atMaxDepth: boolean;
       autoCleared: DungeonClearedFloor[];
     }
   | {
@@ -959,6 +961,7 @@ export class RPGService {
       lootPending: run.lootPending as unknown as PendingLoot[],
       nextFloor,
       survival: estimateSurvival(stats, nextFloor.enemy, run.health),
+      atMaxDepth: nextFloor.floor > MAX_DUNGEON_FLOOR,
       autoCleared,
     };
   }
@@ -980,10 +983,16 @@ export class RPGService {
     for (;;) {
       const plan = current.nextFloor as unknown as DungeonFloorPlan;
 
+      // 硬上限要擋在最前面，玩家自己按「繼續下潛」也一樣：每層金幣 ×1.4 成長，
+      // 再往下幾層累積值就會超過資料庫 Int 的上限，那一趟會直接卡死
+      if (plan.floor > MAX_DUNGEON_FLOOR) {
+        return this.describeRun(current, stats, autoCleared);
+      }
+
       if (!shouldFight) {
         // 還沒打過這層：存活率夠高就自動打下去，否則停下來問玩家
         const survival = estimateSurvival(stats, plan.enemy, current.health);
-        if (survival < AUTO_DESCEND_SURVIVAL_THRESHOLD || plan.floor > MAX_DUNGEON_FLOOR) {
+        if (survival < AUTO_DESCEND_SURVIVAL_THRESHOLD) {
           return this.describeRun(current, stats, autoCleared);
         }
       }

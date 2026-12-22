@@ -50,12 +50,14 @@ function describeLoot(loot: PendingLoot[]): string {
 
 function buildDecisionRow(
   ownerId: string,
-  survivalPercent: number
+  survivalPercent: number,
+  atMaxDepth: boolean
 ): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(buildCustomId("dungeon_descend", ownerId))
-      .setLabel(`繼續下潛（存活率 ${survivalPercent}%）`)
+      .setLabel(atMaxDepth ? "已經到最深處了" : `繼續下潛（存活率 ${survivalPercent}%）`)
+      .setDisabled(atMaxDepth)
       .setEmoji("⬇️")
       // 存活率低於一半就不要用綠色慫恿玩家，讓按鈕本身就帶著警告
       .setStyle(survivalPercent >= 50 ? ButtonStyle.Primary : ButtonStyle.Danger),
@@ -124,7 +126,10 @@ function buildDecisionReply(
 
   embed.setFooter({ text: "沒帶走的東西戰敗就沒了；離開之後要等冷卻才能再進來" });
 
-  return { embeds: [embed], components: [buildDecisionRow(ownerId, survivalPercent)] };
+  return {
+    embeds: [embed],
+    components: [buildDecisionRow(ownerId, survivalPercent, result.atMaxDepth)],
+  };
 }
 
 function buildDeathReply(

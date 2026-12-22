@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { RPGService } from "./rpgService";
+import { MAX_DUNGEON_FLOOR, type DungeonFloorPlan } from "./dungeonRun";
+import type { Prisma } from "../generated/prisma";
 import { createTestUser } from "../../test/helpers";
 import prisma from "./dbService";
 
@@ -11,6 +13,20 @@ async function weakPlayer() {
 // 強到可以連續自動突破好幾層
 async function strongPlayer() {
   return createTestUser({ level: 30, attack: 600, defense: 400, health: 8000, maxHealth: 8000 });
+}
+
+// strongPlayer 會一路自動打到層數上限，那裡已經沒有下一層可打。
+// 要測「下潛」的話先退回最後一個能打的樓層，打完這層就一定會停
+async function backToLastFloor(userInternalId: string) {
+  const run = await prisma.dungeonRun.findUniqueOrThrow({ where: { userId: userInternalId } });
+  const plan = run.nextFloor as unknown as DungeonFloorPlan;
+  await prisma.dungeonRun.update({
+    where: { userId: userInternalId },
+    data: {
+      clearedFloors: MAX_DUNGEON_FLOOR - 1,
+      nextFloor: { ...plan, floor: MAX_DUNGEON_FLOOR } as unknown as Prisma.InputJsonValue,
+    },
+  });
 }
 
 describe("RPGService.dungeonEnter", () => {
@@ -161,6 +177,7 @@ describe("RPGService.dungeonDescend", () => {
     await RPGService.dungeonEnter(discordUserId);
     // 等同殘血進場後在外面喝了藥水；趟內血量壓到 1，下一層必敗
     await prisma.user.update({ where: { id: user.id }, data: { health: 5000 } });
+    await backToLastFloor(user.id);
     await prisma.dungeonRun.update({ where: { userId: user.id }, data: { health: 1 } });
 
     const result = await RPGService.dungeonDescend(discordUserId);
@@ -172,8 +189,8 @@ describe("RPGService.dungeonDescend", () => {
 
   it("兩個併發下潛不會把同一層結算兩次（競態測試）", async () => {
     const { discordUserId, user } = await strongPlayer();
-    const entered = await RPGService.dungeonEnter(discordUserId);
-    if (entered.status !== "at_decision") throw new Error("預期停在決策點");
+    await RPGService.dungeonEnter(discordUserId);
+    await backToLastFloor(user.id);
 
     const results = await Promise.allSettled([
       RPGService.dungeonDescend(discordUserId),
@@ -185,7 +202,27 @@ describe("RPGService.dungeonDescend", () => {
 
     const run = await prisma.dungeonRun.findUnique({ where: { userId: user.id } });
     // 這一層最多只被結算一次：不是還在同一層（兩邊都失敗），就是只前進了一層
-    if (run) expect(run.clearedFloors).toBeLessThanOrEqual(entered.clearedFloors + 1);
+    if (run) expect(run.clearedFloors).toBeLessThanOrEqual(MAX_DUNGEON_FLOOR);
+  });
+
+  it("到了層數硬上限就不能再往下，手動按也一樣", async () => {
+    const { discordUserId, user } = await strongPlayer();
+    await RPGService.dungeonEnter(discordUserId);
+    const run = await prisma.dungeonRun.findUniqueOrThrow({ where: { userId: user.id } });
+    const plan = run.nextFloor as unknown as DungeonFloorPlan;
+    await prisma.dungeonRun.update({
+      where: { userId: user.id },
+      data: {
+        nextFloor: { ...plan, floor: MAX_DUNGEON_FLOOR + 1 } as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    const result = await RPGService.dungeonDescend(discordUserId);
+
+    expect(result).toMatchObject({ status: "at_decision", atMaxDepth: true, autoCleared: [] });
+    const after = await prisma.dungeonRun.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(after.clearedFloors).toBe(run.clearedFloors);
+    expect(after.health).toBe(run.health);
   });
 
   it("沒有進行中的趟時，下潛會被擋下來", async () => {
@@ -225,6 +262,7 @@ describe("一趟只能結算一次（複製戰利品的防線）", () => {
     if (entered.status !== "at_decision") throw new Error("預期停在決策點");
 
     // 血量壓到 1，兩邊的模擬必然都是戰敗
+    await backToLastFloor(user.id);
     await prisma.dungeonRun.update({
       where: { userId: user.id },
       data: { health: 1 },
@@ -249,6 +287,7 @@ describe("一趟只能結算一次（複製戰利品的防線）", () => {
     await prisma.user.update({ where: { id: user.id }, data: { gold: 0 } });
     const entered = await RPGService.dungeonEnter(discordUserId);
     if (entered.status !== "at_decision") throw new Error("預期停在決策點");
+    await backToLastFloor(user.id);
 
     const results = await Promise.allSettled([
       RPGService.dungeonLeave(discordUserId),
