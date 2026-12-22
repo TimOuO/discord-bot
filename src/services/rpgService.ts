@@ -844,6 +844,14 @@ export class RPGService {
     }
 
     const streakLimit = maxBattleStreak(isJobKey(user.job) ? user.job : null);
+    // 連戰場次正常只會停在 0 ~ 上限-1。停在上限以上代表上一場搶了場次、還沒結算行程就斷了；
+    // 不歸零的話 claimBattleSlot 的兩條路徑都進不去，這個玩家會永遠看到「冷卻中」
+    if (user.battleStreak >= streakLimit) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { battleStreak: 0, streakEliteFired: false },
+      });
+    }
     await claimBattleSlot(user, streakLimit);
 
     const fight = await settleMainFight(user);
