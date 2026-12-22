@@ -670,6 +670,8 @@ export class ItemService {
     item: Item
   ): Promise<{ slot: EquipSlot } | null> {
     if (!EQUIPPABLE_TYPES.includes(item.type)) return null;
+    // 下潛中不能換裝，但東西還是買得到／鍛造得出來，所以是安靜跳過而不是丟錯
+    if (await this.hasActiveDungeonRun(userInternalId)) return null;
 
     const instance = await this.findUnequippedInstance(userInternalId, item.id);
     if (!instance) return null;
@@ -1048,12 +1050,22 @@ export class ItemService {
     };
   }
 
+  private static async hasActiveDungeonRun(userInternalId: string): Promise<boolean> {
+    return (await prisma.dungeonRun.count({ where: { userId: userInternalId } })) > 0;
+  }
+
   // 裝上「這一件」實體。preferredSlot 給飾品指定要換掉哪一欄；不指定時維持「優先塞空格、
   // 三格都滿了預設頂掉 accessory1」的自動邏輯（武器/防具本來就只有一個對應欄位）。
   //
   // 改成實體之後，原本「手上數量夠不夠再裝到另一欄」的檢查整個不需要了——
   // 一件實體本來就只能出現在一個欄位，靠 EquippedItem.itemInstanceId 的 unique 保證
   static async equipItem(userInternalId: string, instanceId: string, preferredSlot?: EquipSlot) {
+    // 血量池在進場時就照當下的裝備定下來了，攻防卻是每次下潛重算；能換裝的話，
+    // 就可以穿生命上限的飾品進場、再換成攻擊飾品往下打
+    if (await this.hasActiveDungeonRun(userInternalId)) {
+      throw new PlayerNotice("地下城下潛中不能換裝，先帶著戰利品離開");
+    }
+
     const instance = await prisma.itemInstance.findUnique({
       where: { id: instanceId },
       include: { item: true },
@@ -1107,6 +1119,18 @@ export class ItemService {
         create: { userId: userInternalId, itemInstanceId: instanceId, slot: targetSlot },
         update: { itemInstanceId: instanceId },
       });
+    });
+
+    // 換下加生命上限的裝備後，血量不能停在舊的上限，不然會帶著超額的血量開打
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userInternalId } });
+    const { maxHealth } = await this.getEffectiveStats(userInternalId, {
+      attack: user.attack,
+      defense: user.defense,
+      maxHealth: user.maxHealth,
+    });
+    await prisma.user.updateMany({
+      where: { id: userInternalId, health: { gt: maxHealth } },
+      data: { health: maxHealth },
     });
 
     return { item, instanceId, slot: targetSlot, replacedItem };
