@@ -27,7 +27,9 @@ declare global {
 // Prisma 7 起不再從 schema.prisma 讀取 datasource url，改由 driver adapter 傳入
 const adapter = new PrismaBetterSqlite3({ url: databaseUrl });
 
-// 建立單一實例
+// 建立單一實例。
+// 注意：$transaction 的 callback 裡只能 await tx 的查詢，不能用這個全域 prisma、
+// 也不能等 Discord API、計時器或網路請求，不然別人的寫入會掉進那個交易裡（見 docs/adr/0006）
 export const prisma = global.prisma || new PrismaClient({ adapter });
 
 // 在非生產環境中，將 prisma 設為全域變數以避免熱重載時產生過多連接
