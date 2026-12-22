@@ -116,3 +116,17 @@ describe("buildProfileEmbed 的其他欄位", () => {
     expect(data.thumbnail).toBeUndefined();
   });
 });
+
+describe("buildProfileEmbed 的時間", () => {
+  it("上次戰鬥/簽到用 Discord 時間戳，而且沒有被反引號包住", () => {
+    const lastBattle = new Date("2026-09-25T13:14:00Z");
+    const text = textOf({ ...BASE, user: { ...BASE.user, lastBattle } });
+    expect(text).toContain(`上次戰鬥 <t:${lastBattle.getTime() / 1000}:R>`);
+  });
+
+  it("創建日期照台北時間算，跟主機時區無關", () => {
+    // UTC 還是 8/28，台北已經 8/29
+    const createdAt = new Date("2026-08-28T20:00:00Z");
+    expect(textOf({ ...BASE, user: { ...BASE.user, createdAt } })).toContain("創建於 2026-08-29");
+  });
+});
