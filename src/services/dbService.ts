@@ -6,6 +6,18 @@ import { PrismaClient } from "../generated/prisma";
 // 所以不能依賴呼叫端事先載入 .env，這裡直接載入一次以確保萬用
 dotenv.config({ quiet: true });
 
+function requireDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error("缺少 DATABASE_URL，請在 .env 設定，例如 file:./prisma/dev.db");
+  }
+  return url;
+}
+
+// 備份也用這個值，兩邊各讀各的話設定一有出入就會備份到另一個檔案。
+// 刻意不放在 config.ts：那邊載入時會檢查 BOT_TOKEN，種子腳本不該被迫設定 Token
+export const databaseUrl = requireDatabaseUrl();
+
 // 宣告全域變數以在熱重載時避免多個實例
 declare global {
   // eslint-disable-next-line no-var
@@ -13,7 +25,7 @@ declare global {
 }
 
 // Prisma 7 起不再從 schema.prisma 讀取 datasource url，改由 driver adapter 傳入
-const adapter = new PrismaBetterSqlite3({ url: process.env.DATABASE_URL! });
+const adapter = new PrismaBetterSqlite3({ url: databaseUrl });
 
 // 建立單一實例
 export const prisma = global.prisma || new PrismaClient({ adapter });
