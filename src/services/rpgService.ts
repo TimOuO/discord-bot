@@ -894,7 +894,8 @@ export class RPGService {
   // 鯨魚每 5 分鐘零風險全破、新手 0% 全破直接撞牆。改成玩家自己決定要往下走多深，
   // 存活率高於門檻時自動打（不打擾），跌破才停下來問——每一次問都是真實的取捨。
   //
-  // 血量是沙盒的：進場滿血、離場回復成進場前的值。趟內不回血，血量就是下潛的燃料。
+  // 血量是沙盒的：趟內用的是 DungeonRun.health，進場滿血、不回血，血量就是下潛的燃料。
+  // 整趟都不會動到 User.health，所以離場也不需要「還原」什麼。
 
   /** 把一趟的現況整理成呼叫端要顯示的樣子，並即時算出「下一層」的存活率 */
   private static describeRun(
@@ -1006,7 +1007,7 @@ export class RPGService {
     }
   }
 
-  /** 結束一趟：把該給的獎勵入袋、血量回復進場前的值、刪掉這趟 */
+  /** 結束一趟：把該給的獎勵入袋、刪掉這趟。刻意不碰 User.health（見下面 update 的註解） */
   private static async settleRun(
     user: User,
     run: DungeonRunRow,
@@ -1034,11 +1035,7 @@ export class RPGService {
         });
       }
 
-      const { statIncrements, newMaxHealth } = computeLevelUp(
-        user.level,
-        user.xp + payout.xp,
-        run.maxHealth
-      );
+      const { statIncrements } = computeLevelUp(user.level, user.xp + payout.xp, run.maxHealth);
 
       const updated = await tx.user.update({
         where: { id: user.id },
@@ -1046,8 +1043,9 @@ export class RPGService {
           gold: { increment: payout.gold },
           xp: { increment: payout.xp },
           ...statIncrements,
-          // 沙盒：趟內的消耗不外洩，回到進場前的血量（升級的話不超過新上限）
-          health: Math.min(run.healthBefore, newMaxHealth),
+          // 不要在這裡寫 health：趟內的消耗只記在 DungeonRun.health，本來就不會外洩。
+          // 以前寫回進場前的值，結果是把玩家在趟外的血量變化蓋掉——未完成的趟不會過期，
+          // 滿血進場、去外面打到殘血、再回來離開就免費回滿；反過來喝的藥水和離線回血會被抹掉
         },
       });
 
@@ -1069,8 +1067,7 @@ export class RPGService {
       maxHealth: user.maxHealth,
     });
 
-    // 地下城進場是滿血，但離場會回復成 healthBefore——那個值要是「已經算過離線回血」的，
-    // 不然玩家等了一整晚的回血會在離開地下城時被抹掉
+    // 地下城用的是自己的血量池，這裡只是照慣例在入口結算離線回血
     const regen = await this.applyOfflineRegen(user.id);
     const userHealth = regen.health;
 
@@ -1100,7 +1097,7 @@ export class RPGService {
         clearedFloors: 0,
         health: stats.maxHealth, // 進場一律滿血
         maxHealth: stats.maxHealth,
-        healthBefore: userHealth,
+        healthBefore: userHealth, // 已停用，只記錄不讀取（見 schema.prisma）
         lootPending: [] as unknown as Prisma.InputJsonValue,
         nextFloor: rollDungeonFloor(
           user.level,
