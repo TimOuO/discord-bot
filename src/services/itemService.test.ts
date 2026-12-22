@@ -443,6 +443,86 @@ describe("ItemService.equipItem", () => {
   });
 });
 
+describe("換裝不能用來賺血量", () => {
+  async function startDungeonRun(userInternalId: string) {
+    await prisma.dungeonRun.create({
+      data: {
+        userId: userInternalId,
+        health: 100,
+        maxHealth: 100,
+        healthBefore: 100,
+        lootPending: [],
+        nextFloor: {},
+      },
+    });
+  }
+
+  it("下潛中不能換裝", async () => {
+    const { user } = await createTestUser();
+    const item = await createTestItem();
+    const instance = await prisma.itemInstance.create({
+      data: { userId: user.id, itemId: item.id },
+    });
+    await startDungeonRun(user.id);
+
+    await expect(ItemService.equipItem(user.id, instance.id)).rejects.toBeInstanceOf(PlayerNotice);
+    expect(await prisma.equippedItem.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it("下潛中還是買得到裝備，只是不會自動裝上", async () => {
+    const { user } = await createTestUser({ gold: 1000 });
+    const item = await createTestItem({ cost: 100 });
+    await startDungeonRun(user.id);
+
+    const result = await ItemService.buyItem(user.id, item.name);
+
+    expect(result.autoEquippedSlot).toBeNull();
+    expect(await ownedCount(user.id, item.id)).toBe(1);
+  });
+
+  it("換下加生命上限的裝備後，血量會夾到新的上限", async () => {
+    const { user } = await createTestUser({ health: 100, maxHealth: 100 });
+    const armors = [];
+    for (const [effectType, effectValue] of [
+      ["maxHealth", 200],
+      ["defense", 5],
+    ] as const) {
+      const item = await createTestItem({
+        type: "armor",
+        effectType,
+        effectValue,
+        purchasable: false, // 測試檔共用資料庫，上架的話會混進商店推薦的測試裡
+      });
+      armors.push(await prisma.itemInstance.create({ data: { userId: user.id, itemId: item.id } }));
+    }
+    await ItemService.equipItem(user.id, armors[0].id);
+    await prisma.user.update({ where: { id: user.id }, data: { health: 300 } });
+
+    await ItemService.equipItem(user.id, armors[1].id);
+
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.health).toBe(100);
+  });
+
+  it("換裝本身不會補血：血量低於上限時維持原值", async () => {
+    const { user } = await createTestUser({ health: 40, maxHealth: 100 });
+    const item = await createTestItem({
+      type: "armor",
+      effectType: "maxHealth",
+      effectValue: 50,
+      purchasable: false,
+    });
+    const instance = await prisma.itemInstance.create({
+      data: { userId: user.id, itemId: item.id },
+    });
+
+    await ItemService.equipItem(user.id, instance.id);
+
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.health).toBe(40);
+  });
+});
+
 describe("ItemService.getCraftableCatalog", () => {
   it("只回傳有配方的道具", async () => {
     const craftable = await createTestItem({
