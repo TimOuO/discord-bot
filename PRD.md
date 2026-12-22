@@ -135,7 +135,7 @@ git fetch origin main --quiet
 # 比對本地 HEAD 跟 origin/main，一樣就直接結束，不用往下跑
 [ "$LOCAL" = "$REMOTE" ] && exit 0
 git pull --ff-only origin main
-npm install
+npm ci   # 2026-12-23 起：只裝 lockfile 裡測過的版本，不會自己改 lockfile。伺服器上那份要手動改
 
 # 測試 + 建置 gate：沒過就 git reset --hard 還原，新版本完全不會套用。
 # 注意 git pull 在 gate 前面，所以「VM 的 HEAD 前進了」不等於部署成功——
