@@ -5,7 +5,9 @@ import {
   Interaction,
   InteractionReplyOptions,
   MessageFlags,
+  RepliableInteraction,
 } from "discord.js";
+import { describeCommandError } from "../utils/errors";
 import {
   handleBattleRematchButton,
   handleDungeonAgainButton,
@@ -78,6 +80,31 @@ const SELECT_HANDLERS: Record<string, (interaction: StringSelectMenuInteraction)
     title_buy: handleTitleBuySelect,
   };
 
+/**
+ * 指令、按鈕、選單沒有自己接住的錯誤都走這裡：記錄之後回一則只有本人看得到的提示，
+ * 不然玩家按了按鈕只會看到「什麼都沒發生」。
+ */
+async function replyUnhandledError(
+  interaction: RepliableInteraction,
+  context: string,
+  error: unknown
+): Promise<void> {
+  const response: InteractionReplyOptions = {
+    content: describeCommandError(context, error),
+    flags: MessageFlags.Ephemeral,
+  };
+
+  try {
+    if (interaction.replied || interaction.deferred) {
+      await interaction.followUp(response);
+    } else {
+      await interaction.reply(response);
+    }
+  } catch (replyError) {
+    console.error("回應錯誤消息失敗:", replyError);
+  }
+}
+
 export default (client: ExtendedClient): void => {
   client.on("interactionCreate", async (interaction: Interaction) => {
     if (interaction.isAutocomplete()) {
@@ -100,7 +127,11 @@ export default (client: ExtendedClient): void => {
       try {
         await handler(interaction);
       } catch (error) {
-        console.error(`處理按鈕 ${interaction.customId} 時發生錯誤:`, error);
+        await replyUnhandledError(
+          interaction,
+          `處理按鈕 ${interaction.customId} 時發生錯誤`,
+          error
+        );
       }
       return;
     }
@@ -113,7 +144,11 @@ export default (client: ExtendedClient): void => {
       try {
         await handler(interaction);
       } catch (error) {
-        console.error(`處理選單 ${interaction.customId} 時發生錯誤:`, error);
+        await replyUnhandledError(
+          interaction,
+          `處理選單 ${interaction.customId} 時發生錯誤`,
+          error
+        );
       }
       return;
     }
@@ -126,22 +161,11 @@ export default (client: ExtendedClient): void => {
       try {
         await command.execute(interaction);
       } catch (error) {
-        console.error(`執行 ${interaction.commandName} 命令時發生錯誤:`, error);
-
-        try {
-          const errorResponse: InteractionReplyOptions = {
-            content: "執行此命令時發生錯誤！",
-            flags: MessageFlags.Ephemeral,
-          };
-
-          if (interaction.replied || interaction.deferred) {
-            await interaction.followUp(errorResponse);
-          } else {
-            await interaction.reply(errorResponse);
-          }
-        } catch (followUpError) {
-          console.error("回應錯誤消息失敗:", followUpError);
-        }
+        await replyUnhandledError(
+          interaction,
+          `執行 ${interaction.commandName} 命令時發生錯誤`,
+          error
+        );
       }
     }
   });

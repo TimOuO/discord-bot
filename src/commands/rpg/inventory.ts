@@ -28,7 +28,7 @@ import type { EquipSlot, InventoryEntry } from "../../services/itemService";
 import type { Item } from "../../generated/prisma";
 import { sectionField, chip } from "../../utils/embeds";
 import { buildCustomId, parseCustomId, requireInteractionOwner } from "../../utils/interactions";
-import { describeCommandError } from "../../utils/errors";
+import { PlayerNotice, describeCommandError } from "../../utils/errors";
 import { effectiveStatsFields } from "./statsFields";
 import { notifyUnlockedAchievements } from "./achievements";
 import { AchievementService } from "../../services/achievementService";
@@ -77,7 +77,7 @@ async function buildInventoryView(
 ): Promise<InventoryView> {
   const user = await RPGService.findUserByDiscordId(discordUserId);
   if (!user) {
-    throw new Error("你尚未開始 RPG 冒險。請先使用 `/rpg start` 命令開始遊戲！");
+    throw new PlayerNotice("你尚未開始 RPG 冒險。請先使用 `/rpg start` 命令開始遊戲！");
   }
 
   // 背包也顯示有效屬性，先結算離線回血才不會顯示過期的血量
@@ -416,8 +416,7 @@ export async function handleInventoryCommand(interaction: ChatInputCommandIntera
     await interaction.editReply(view);
     return notifyUnlockedAchievements(interaction, unlockedAchievements);
   } catch (error) {
-    console.error("RPG Inventory 命令錯誤:", error);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("RPG Inventory 命令錯誤", error);
     return interaction.editReply(`查看背包失敗：${message}`);
   }
 }
@@ -438,7 +437,7 @@ export async function handleInventoryPageButton(interaction: ButtonInteraction) 
     );
     await interaction.editReply(view);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包翻頁按鈕錯誤", error);
     await interaction.editReply({ content: message, embeds: [], components: [] });
   }
 }
@@ -481,7 +480,7 @@ export async function handleInventorySelect(interaction: StringSelectMenuInterac
   try {
     await renderItemSelection(interaction, ownerId, page, selectedKey);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包選單錯誤", error);
     await interaction.editReply({ content: message, embeds: [], components: [] });
   }
 }
@@ -498,7 +497,7 @@ export async function handleInventoryUseQtyButton(interaction: ButtonInteraction
   try {
     await renderItemSelection(interaction, ownerId, page, itemName, { useQty: nextQty });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包使用數量按鈕錯誤", error);
     await interaction.editReply({ content: message, embeds: [], components: [] });
   }
 }
@@ -515,7 +514,7 @@ export async function handleInventorySellQtyButton(interaction: ButtonInteractio
   try {
     await renderItemSelection(interaction, ownerId, page, itemName, { sellQty: nextQty });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包賣出數量按鈕錯誤", error);
     await interaction.editReply({ content: message, embeds: [], components: [] });
   }
 }
@@ -546,11 +545,11 @@ export async function handleInventoryEquipButton(interaction: ButtonInteraction)
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("找不到你的角色資料");
+    if (!user) throw new PlayerNotice("找不到你的角色資料");
     await ItemService.equipItem(user.id, instanceId);
     await refreshInventoryView(interaction, ownerId, page);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包裝備按鈕錯誤", error);
     await interaction.followUp({ content: `裝備失敗：${message}`, flags: MessageFlags.Ephemeral });
   }
 }
@@ -565,11 +564,11 @@ export async function handleInventoryEquipSlotButton(interaction: ButtonInteract
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("找不到你的角色資料");
+    if (!user) throw new PlayerNotice("找不到你的角色資料");
     await ItemService.equipItem(user.id, instanceId, slot as EquipSlot);
     await refreshInventoryView(interaction, ownerId, page);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包換欄按鈕錯誤", error);
     await interaction.followUp({ content: `裝備失敗：${message}`, flags: MessageFlags.Ephemeral });
   }
 }
@@ -584,7 +583,7 @@ export async function handleInventoryUseButton(interaction: ButtonInteraction) {
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("找不到你的角色資料");
+    if (!user) throw new PlayerNotice("找不到你的角色資料");
     const { item, healedAmount, newHealth, maxHealth, usedAmount, requestedAmount } =
       await ItemService.useItem(user.id, itemName, qty);
     await refreshInventoryView(interaction, ownerId, page);
@@ -598,7 +597,7 @@ export async function handleInventoryUseButton(interaction: ButtonInteraction) {
       flags: MessageFlags.Ephemeral,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包使用按鈕錯誤", error);
     await interaction.followUp({ content: `使用失敗：${message}`, flags: MessageFlags.Ephemeral });
   }
 }
@@ -613,7 +612,7 @@ export async function handleInventorySellButton(interaction: ButtonInteraction) 
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("找不到你的角色資料");
+    if (!user) throw new PlayerNotice("找不到你的角色資料");
     const { item, sellPrice, amount, goldAfter } = await ItemService.sellItem(
       user.id,
       itemName,
@@ -625,7 +624,7 @@ export async function handleInventorySellButton(interaction: ButtonInteraction) 
       flags: MessageFlags.Ephemeral,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包賣出按鈕錯誤", error);
     await interaction.followUp({ content: `販賣失敗：${message}`, flags: MessageFlags.Ephemeral });
   }
 }
@@ -641,7 +640,7 @@ export async function handleInventorySellInstanceButton(interaction: ButtonInter
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("找不到你的角色資料");
+    if (!user) throw new PlayerNotice("找不到你的角色資料");
     const { item, enhanceLevel, sellPrice, goldAfter } = await ItemService.sellInstance(
       user.id,
       instanceId
@@ -652,7 +651,7 @@ export async function handleInventorySellInstanceButton(interaction: ButtonInter
       flags: MessageFlags.Ephemeral,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("背包賣裝備按鈕錯誤", error);
     await interaction.followUp({ content: `販賣失敗：${message}`, flags: MessageFlags.Ephemeral });
   }
 }
@@ -668,7 +667,7 @@ export async function handleInventoryEnhanceButton(interaction: ButtonInteractio
   await interaction.deferUpdate();
   try {
     const user = await RPGService.findUserByDiscordId(interaction.user.id);
-    if (!user) throw new Error("找不到你的角色資料");
+    if (!user) throw new PlayerNotice("找不到你的角色資料");
 
     const result = await ItemService.enhanceInstance(user.id, instanceId);
     // 強化完直接回到選中該裝備的畫面，可以連續強化不用重選（等級變了，按鈕上的成功率/費用會跟著更新）

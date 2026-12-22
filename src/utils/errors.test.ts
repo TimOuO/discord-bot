@@ -1,5 +1,10 @@
-import { describe, it, expect } from "vitest";
-import { PlayerNotice, isPlayerNotice } from "./errors";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import {
+  PlayerNotice,
+  UNEXPECTED_ERROR_MESSAGE,
+  describeCommandError,
+  isPlayerNotice,
+} from "./errors";
 
 describe("PlayerNotice", () => {
   it("認得出自己", () => {
@@ -19,5 +24,29 @@ describe("PlayerNotice", () => {
 
   it("訊息原封不動保留，因為那就是要顯示給玩家看的內容", () => {
     expect(new PlayerNotice("🎣 魚餌還沒準備好").message).toBe("🎣 魚餌還沒準備好");
+  });
+});
+
+describe("describeCommandError", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("玩家提示原樣顯示，不寫進錯誤 log", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    expect(describeCommandError("測試", new PlayerNotice("金幣不夠"))).toBe("金幣不夠");
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("真的錯誤只給固定文字，原始訊息留在 log 裡", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const error = new Error("Invalid `prisma.user.update()` in /home/ubuntu/dc-bot/src/x.ts");
+
+    const message = describeCommandError("測試", error);
+
+    expect(message).toBe(UNEXPECTED_ERROR_MESSAGE);
+    expect(message).not.toContain("prisma");
+    expect(log).toHaveBeenCalledWith("測試:", error);
   });
 });

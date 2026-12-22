@@ -71,8 +71,15 @@ export async function handleCraftCommand(interaction: ChatInputCommandInteractio
 
   // 沒指定要鍛造的道具：顯示可瀏覽的配方清單，而不是直接報錯
   if (!itemName) {
-    const view = await buildCraftListView(interaction.user.id, interaction.user.id, 0);
-    return interaction.reply(view);
+    try {
+      // 先 defer 再查資料庫：正式機被降速時，查完才回覆可能超過 Discord 的 3 秒期限
+      await interaction.deferReply();
+      const view = await buildCraftListView(interaction.user.id, interaction.user.id, 0);
+      return await interaction.editReply(view);
+    } catch (error) {
+      const message = describeCommandError("RPG Craft 清單錯誤", error);
+      return interaction.editReply(`查看配方失敗：${message}`);
+    }
   }
 
   try {
@@ -290,7 +297,7 @@ export async function handleCraftMakeButton(interaction: ButtonInteraction) {
       embeds: payload.embeds,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("鍛造按鈕錯誤", error);
     await interaction.followUp({ content: `鍛造失敗：${message}`, flags: MessageFlags.Ephemeral });
   }
 }

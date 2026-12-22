@@ -240,7 +240,7 @@ export async function handleDungeonAgainButton(interaction: ButtonInteraction) {
     );
     await interaction.editReply(payload);
   } catch (error) {
-    await interaction.deleteReply();
+    await interaction.deleteReply().catch(() => undefined);
     const message = describeCommandError("地下城「再次挑戰」按鈕錯誤", error);
     await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
   }

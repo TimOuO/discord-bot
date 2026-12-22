@@ -1,6 +1,7 @@
 import { ChatInputCommandInteraction, AutocompleteInteraction, MessageFlags } from "discord.js";
 import { RPGService } from "../../services/rpgService";
 import { ItemService } from "../../services/itemService";
+import { describeCommandError } from "../../utils/errors";
 import type { InventoryEntry } from "../../services/itemService";
 
 export async function handleUseCommand(interaction: ChatInputCommandInteraction) {
@@ -26,7 +27,7 @@ export async function handleUseCommand(interaction: ChatInputCommandInteraction)
       `🧪 使用了「${item.name}」x${usedAmount}${wasteNote}，恢復了 ${healedAmount} 點生命值！目前生命值：${newHealth}/${maxHealth}`
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeCommandError("RPG Use 命令錯誤", error);
     return interaction.editReply(`使用失敗：${message}`);
   }
 }
