@@ -104,6 +104,22 @@ describe("血戰鬥神的連戰", () => {
     await expect(RPGService.battle(discordUserId)).rejects.toThrow("冷卻");
   });
 
+  it.each([
+    ["血戰鬥神停在上限", berserker, 5],
+    ["沒有職業的人殘留連戰場次", plainFighter, 3],
+  ] as const)("行程斷在結算之前也不會永久鎖死：%s", async (_name, createFighter, stuckStreak) => {
+    const { discordUserId, user } = await createFighter();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { battleStreak: stuckStreak, streakEliteFired: true, lastBattle: new Date(0) },
+    });
+
+    const result = await RPGService.battle(discordUserId);
+
+    expect(result.result).toBe("win");
+    expect(result.battleStreak).toBeLessThan(stuckStreak);
+  });
+
   it("換掉職業之後連戰狀態會歸零，不會帶著舊的連戰跑", async () => {
     const { discordUserId, user } = await berserker();
     await prisma.user.update({ where: { id: user.id }, data: { gold: 100_000 } });

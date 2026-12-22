@@ -4,6 +4,35 @@ import { registerEvents } from "./events";
 import { registerCommands } from "./commands";
 import { ExtendedClient } from "./structures/ExtendedClient";
 import { installCrashNotifier } from "./services/crashNotifier";
+import prisma from "./services/dbService";
+
+/**
+ * 優雅關閉。每次部署都會 `pm2 restart`，沒有 handler 的話行程會在收到訊號的當下直接結束，
+ * 多步驟的資料庫寫入可能只做了一半（例如連戰場次加了、結算卻沒寫）。
+ *
+ * 有了 handler，Node 會等到事件迴圈的下一輪才執行它，而 service 的資料庫操作不會讓出
+ * 事件迴圈（見 docs/adr/0006），所以已經開始的那一串寫入一定會先做完。
+ */
+function installShutdownHandlers(client: ExtendedClient): void {
+  let shuttingDown = false;
+
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`收到 ${signal}，正在關閉機器人`);
+
+    try {
+      await client.destroy();
+      await prisma.$disconnect();
+    } catch (error) {
+      console.error("關閉機器人時發生錯誤:", error);
+    }
+    process.exit(0);
+  };
+
+  process.on("SIGINT", (signal) => void shutdown(signal));
+  process.on("SIGTERM", (signal) => void shutdown(signal));
+}
 
 async function main() {
   // 創建擴展的 Discord 客戶端
@@ -19,6 +48,7 @@ async function main() {
     allowedMentions: { parse: ["users"] },
   });
   installCrashNotifier(client);
+  installShutdownHandlers(client);
 
   try {
     registerEvents(client);
