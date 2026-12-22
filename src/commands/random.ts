@@ -2,6 +2,9 @@ import { SlashCommandBuilder, ChatInputCommandInteraction } from "discord.js";
 import { randomInt } from "../utils/random";
 import type { Command } from "./index";
 
+// 再大的話 randomInt 的浮點運算會失準
+const NUMBER_LIMIT = 1_000_000_000;
+
 interface GuessGame {
   secret: number;
   min: number;
@@ -22,10 +25,20 @@ export default {
         .setName("start")
         .setDescription("在這個頻道開始一場新的猜數字遊戲")
         .addIntegerOption((option) =>
-          option.setName("min").setDescription("最小值（預設 0）").setRequired(false)
+          option
+            .setName("min")
+            .setDescription("最小值（預設 0）")
+            .setRequired(false)
+            .setMinValue(-NUMBER_LIMIT)
+            .setMaxValue(NUMBER_LIMIT)
         )
         .addIntegerOption((option) =>
-          option.setName("max").setDescription("最大值（預設 1000）").setRequired(false)
+          option
+            .setName("max")
+            .setDescription("最大值（預設 1000）")
+            .setRequired(false)
+            .setMinValue(-NUMBER_LIMIT)
+            .setMaxValue(NUMBER_LIMIT)
         )
     )
     .addSubcommand((subcommand) =>
@@ -33,7 +46,12 @@ export default {
         .setName("guess")
         .setDescription("猜一個數字")
         .addIntegerOption((option) =>
-          option.setName("number").setDescription("你猜的數字").setRequired(true)
+          option
+            .setName("number")
+            .setDescription("你猜的數字")
+            .setRequired(true)
+            .setMinValue(-NUMBER_LIMIT)
+            .setMaxValue(NUMBER_LIMIT)
         )
     ),
 
@@ -74,11 +92,12 @@ export default {
 
       if (guess === game.secret) {
         activeGames.delete(channelId);
+        // 下面的表情都只是點綴：沒有加表情的權限時安靜略過，不要在成功的回覆後面多跳一則錯誤
         const reply = await interaction.reply({
           content: `🎉 ${interaction.user} 猜 **${guess}**，猜中了！答案就是 ${game.secret}，這個頻道總共猜了 ${game.attempts} 次！`,
           withResponse: true,
         });
-        await reply.resource?.message?.react("✅");
+        await reply.resource?.message?.react("✅").catch(() => undefined);
         return;
       }
 
@@ -88,7 +107,7 @@ export default {
           content: `📈 ${interaction.user} 猜 **${guess}**，太小了，再猜大一點（第 ${game.attempts} 次，目前範圍 ${game.min}~${game.max}）`,
           withResponse: true,
         });
-        await reply.resource?.message?.react("⬆️");
+        await reply.resource?.message?.react("⬆️").catch(() => undefined);
         return;
       }
 
@@ -97,7 +116,7 @@ export default {
         content: `📉 ${interaction.user} 猜 **${guess}**，太大了，再猜小一點（第 ${game.attempts} 次，目前範圍 ${game.min}~${game.max}）`,
         withResponse: true,
       });
-      await reply.resource?.message?.react("⬇️");
+      await reply.resource?.message?.react("⬇️").catch(() => undefined);
     }
   },
 } satisfies Command;
