@@ -1,7 +1,7 @@
 import { EmbedBuilder, ColorResolvable } from "discord.js";
 import { xpThresholdForLevel } from "../../services/rpgService";
 import { msUntilFullHealth } from "../../services/combat";
-import { formatCooldown } from "../../utils/datetime";
+import { formatCooldown, getLocalDateString } from "../../utils/datetime";
 import { ACCESSORY_SLOTS } from "../../services/itemService";
 import type { EffectiveStats } from "../../services/itemService";
 import { titleText } from "../../services/achievements";
@@ -44,6 +44,12 @@ export interface ProfileCardInput {
   }[];
 }
 
+// Discord 的時間戳語法，每個人看到的都是自己時區的相對時間。
+// 不能包進 chip()：反引號裡的時間戳不會被解析
+function relativeTime(date: Date): string {
+  return `<t:${Math.floor(date.getTime() / 1000)}:R>`;
+}
+
 export function buildProfileEmbed(input: ProfileCardInput): EmbedBuilder {
   const { username, avatarURL, user, effectiveStats, health, healedWhileAway, equipped } = input;
 
@@ -81,7 +87,7 @@ export function buildProfileEmbed(input: ProfileCardInput): EmbedBuilder {
       ])
     )
     .setFooter({
-      text: `戰鬥數值已含裝備、強化與成就加成・創建於 ${user.createdAt.toLocaleDateString()}`,
+      text: `戰鬥數值已含裝備、強化與成就加成・創建於 ${getLocalDateString(user.createdAt)}`,
     });
 
   if (avatarURL) {
@@ -92,10 +98,10 @@ export function buildProfileEmbed(input: ProfileCardInput): EmbedBuilder {
 
   const historyLines: string[] = [];
   if (user.lastBattle) {
-    historyLines.push(`上次戰鬥 ${chip(new Date(user.lastBattle).toLocaleString())}`);
+    historyLines.push(`上次戰鬥 ${relativeTime(user.lastBattle)}`);
   }
   if (user.lastDaily) {
-    historyLines.push(`上次簽到 ${chip(new Date(user.lastDaily).toLocaleString())}`);
+    historyLines.push(`上次簽到 ${relativeTime(user.lastDaily)}`);
   }
   if (historyLines.length > 0) {
     embed.addFields(sectionField("🕒", "時間紀錄", historyLines));
