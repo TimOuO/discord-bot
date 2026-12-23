@@ -135,15 +135,16 @@ git fetch origin main --quiet
 # 比對本地 HEAD 跟 origin/main，一樣就直接結束，不用往下跑
 [ "$LOCAL" = "$REMOTE" ] && exit 0
 git pull --ff-only origin main
-npm ci   # 2026-12-23 起：只裝 lockfile 裡測過的版本，不會自己改 lockfile。伺服器上那份要手動改
 
-# 測試 + 建置 gate：沒過就 git reset --hard 還原，新版本完全不會套用。
+# 安裝 + 測試 + 建置 gate：沒過就 git reset --hard 還原，新版本完全不會套用。
 # 注意 git pull 在 gate 前面，所以「VM 的 HEAD 前進了」不等於部署成功——
 # 判斷成功要看部署完成的標記，不是看 HEAD
-if ! (npm run test:typecheck && npm test && npm run build); then
+# npm ci（2026-12-23 起）只裝 lockfile 裡測過的版本，不會自己改 lockfile。它會先刪掉
+# node_modules，所以也放在 gate 裡，裝到一半失敗才會還原並在下一輪重試
+if ! (npm ci && npm run test:typecheck && npm test && npm run build); then
   trap - ERR               # 先關掉，免得下面的 exit 1 又觸發一次通用失敗通知
   git reset --hard "$LOCAL"
-  notify "❌ 測試或建置沒過，已還原到舊版本 ..."
+  notify "❌ 安裝套件、測試或建置沒過，已還原到舊版本 ..."
   exit 1
 fi
 
