@@ -21,8 +21,11 @@ export interface Command {
   autocomplete?: (interaction: AutocompleteInteraction) => Promise<unknown>;
 }
 
-function isLoadableModule(file: string): boolean {
+export function isLoadableModule(file: string): boolean {
   if (file.endsWith(".d.ts") || file.endsWith(".map")) return false;
+  // 編譯出來的 dist 沒有測試檔，但 npm run deploy 跟 npm run dev 是直接跑 src，
+  // 載到測試檔會整個失敗、一個指令都註冊不了
+  if (/\.test\.[jt]s$/.test(file)) return false;
   const ext = path.extname(file);
   if (ext !== ".ts" && ext !== ".js") return false;
   return path.basename(file, ext) !== "index";
